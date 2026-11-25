@@ -55,6 +55,7 @@ Preserve code identifiers, commands, paths, URLs, Markdown structure, placeholde
 - At first use, briefly explain a specialized loanword whose literal form does not reveal its behavior.
 - Avoid English-style inanimate subjects, stacked nouns, repeated possessives, excessive passive voice, and automatic mappings such as `provide = 提供する`, `allow = 許可する`, or `support = サポートする`. In replies and reports, do not hide who acted behind a passive thing (`見出しが採用されました`); the style guide says when the passive stays.
 - Place each 読点 where the Japanese 係り受け needs one, not where the English had a comma. `In the old layout, this page comes first.` becomes `旧レイアウトではこのページが先頭です。`, not `旧レイアウトでは、このページが先頭です。` Keep a 読点 that marks inverted order, separates two long modifiers, follows a sentence-initial connective, or prevents a misreading. When a heading seems to need a 読点, cut it to its main point instead of deleting the 読点.
+- Do not put a space between Japanese text and half-width letters, digits, or inline code: `Kotlinのバージョン`, `3つの場合`, not `Kotlin の バージョン`, `3 つの場合`. Keep the spaces inside an English phrase and the ones Markdown syntax needs.
 - Prefer reader action for procedures and component behavior for reference material.
 - Preserve the force of `must`, `should`, `may`, `can`, and probabilistic language.
 - Keep sentences compact, but do not sacrifice constraints or edge cases.

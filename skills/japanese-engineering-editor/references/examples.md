@@ -80,9 +80,9 @@ Reason: The object comes before the subject, so the 読点 marks the inverted or
 
 **English:** Keep anything that cannot be supported on every target out of the common public API.
 
-**Literal:** 全ターゲットで支えられないものを共通の公開 API に入れない。
+**Literal:** 全ターゲットで支えられないものを共通の公開APIに入れない。
 
-**Preferred:** 全ターゲットで実装できないものは共通の公開 API に入れない。
+**Preferred:** 全ターゲットで実装できないものは共通の公開APIに入れない。
 
 Reason: `support` here means implementing the API on each target. `支える` copies the dictionary sense.
 
@@ -90,9 +90,9 @@ Context: a reconciliation spec has three cases, and the naive implementation sca
 
 **English:** The three cases in the spec are not reflected in the shape of the code.
 
-**Literal:** 仕様の 3 つの場合がコードの形に現れていない。
+**Literal:** 仕様の3つの場合がコードの形に現れていない。
 
-**Preferred:** 3 つの場合があることをコードから読み取りにくい。
+**Preferred:** 3つの場合があることをコードから読み取りにくい。
 
 Reason: `形に現れる` copies the English image. Say what the reader has trouble doing.
 
@@ -114,9 +114,9 @@ Reason: `形に現れる` copies the English image. Say what the reader has trou
 
 **English:** The token is rotated by the gateway every hour.
 
-**Literal:** トークンはゲートウェイによって 1 時間ごとにローテーションされます。
+**Literal:** トークンはゲートウェイによって1時間ごとにローテーションされます。
 
-**Preferred:** ゲートウェイがトークンを 1 時間ごとにローテーションします。
+**Preferred:** ゲートウェイがトークンを1時間ごとにローテーションします。
 
 Reason: The source names the actor, so make it the subject.
 
@@ -124,9 +124,9 @@ Context: a reply to the user after a review round.
 
 **English:** Your suggestion was applied to the README, and the failing test has not been fixed yet.
 
-**Literal:** README には提案が反映され、失敗しているテストはまだ修正されていません。
+**Literal:** READMEには提案が反映され、失敗しているテストはまだ修正されていません。
 
-**Preferred:** README は提案どおりに直しました。失敗しているテストはまだ直していません。
+**Preferred:** READMEは提案どおりに直しました。失敗しているテストはまだ直していません。
 
 Reason: In a reply, the actor hidden behind the passive is you. Say what you did and what you have not done.
 
@@ -162,9 +162,9 @@ Reason: In a reply, the actor hidden behind the passive is you. Say what you did
 
 Context: `今の穴` refers to a blocking call found in a WebFlux handler.
 
-**Original:** ここには 2 つの問いがあり、答えは別々です。1 つ目は「今の穴を直すか」で、答えは「直す」です。2 つ目は「WebFlux を続けるか」で、性能は判断材料になりません。どちらを選んでも、今の負荷なら性能は足ります。
+**Original:** ここには2つの問いがあり、答えは別々です。1つ目は「今の穴を直すか」で、答えは「直す」です。2つ目は「WebFluxを続けるか」で、性能は判断材料になりません。どちらを選んでも、今の負荷なら性能は足ります。
 
-**Preferred:** 見つかった同期処理は直します。WebFlux を続けるかどうかは、性能では決まりません。続けてもやめても、今の負荷なら性能は十分だからです。
+**Preferred:** 見つかった同期処理は直します。WebFluxを続けるかどうかは、性能では決まりません。続けてもやめても、今の負荷なら性能は十分だからです。
 
 ## Punctuation
 
