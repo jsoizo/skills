@@ -1,6 +1,7 @@
 ---
 name: talkback
 description: Turn spoken replies on or off for the current Claude Code or Codex session (macOS). While on, a background watcher reads the agent's messages aloud with `say`, summarizing code blocks and tables and reading English in katakana. Use only when the user explicitly asks to turn speech or read-aloud on or off, or to check it, for example "talkback on", "読み上げて", "音声で返事して", "読み上げを止めて".
+compatibility: macOS only. Requires Bun (tested with 1.3.11) and runs inside Claude Code or Codex.
 allowed-tools: Bash(bun ${CLAUDE_SKILL_DIR}/scripts/talkback.ts:*)
 ---
 # talkback

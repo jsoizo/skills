@@ -1,6 +1,7 @@
 ---
 name: visual-compare
 description: Compare two sets of screenshots or images that share the same framing (before/after a code change, Figma design vs implementation, one environment vs another) and build an HTML page to inspect them side by side, as a slider, overlay, blink, or pixel diff. Counts differing pixels with odiff, run through Bun, and flags size changes that overlap-only tools miss. Use when asked to check a UI change for visual regressions, show before/after screenshots, compare an implementation with Figma, or produce a visual diff report.
+compatibility: Requires Bun (tested with 1.3.11) and network access on the first run to download odiff-bin.
 ---
 # Visual Compare
 

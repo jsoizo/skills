@@ -51,7 +51,7 @@ function fail(message, code = 1) {
 async function loadOdiff() {
   const hint = `Run it with \`bun <skill-dir>/scripts/compare.mjs ...\`. The first run downloads ${ODIFF_BIN} into Bun's cache and needs network access.`
   if (typeof Bun === "undefined") {
-    console.error(`This script needs Bun. ${hint}`)
+    console.error(`This script needs Bun (https://bun.com/docs/installation). ${hint}`)
     process.exit(2)
   }
   try {
