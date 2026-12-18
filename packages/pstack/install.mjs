@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import {
   ADAPTER_VERSION,
   DEFAULT_SOURCE,
+  INTENTIONAL_OVERRIDE_SKILLS,
   defaultConfigDir,
   generateOpenCode,
   sha256,
@@ -57,6 +58,7 @@ export function installOpenCode({
     const newFiles = newManifest.files
 
     const conflicts = []
+    const warnings = []
     if (oldState.invalid) {
       conflicts.push({
         path: MANIFEST_REL,
@@ -96,6 +98,12 @@ export function installOpenCode({
       for (const other of otherSkillRoots) {
         const otherPath = path.join(other.root, id)
         if (fs.existsSync(otherPath)) {
+          if (INTENTIONAL_OVERRIDE_SKILLS.has(id)) {
+            warnings.push(
+              `Using official ${id} in ${path.join(resolvedConfig, "skills", id)}, which overrides existing ${otherPath} in OpenCode.`,
+            )
+            continue
+          }
           conflicts.push({
             path: toPosix(path.join(other.label, id)),
             reason: "another global skill source already defines this skill ID (possible double installation)",
@@ -108,7 +116,6 @@ export function installOpenCode({
       .filter((rel) => !Object.prototype.hasOwnProperty.call(newFiles, rel))
       .sort()
     const removableObsolete = []
-    const warnings = []
     for (const rel of obsolete) {
       const target = path.join(resolvedConfig, rel)
       if (!fs.existsSync(target)) continue

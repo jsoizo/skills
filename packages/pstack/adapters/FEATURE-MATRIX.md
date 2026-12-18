@@ -20,7 +20,8 @@ pstack tree in `vendor/pstack`.
 | Transcript mining (`recall`, `automate-me`, `correct`) | Degraded | Cursor transcript paths are unavailable; use current session context or ask the user. |
 | Cursor cloud agents | Degraded / skipped | Local subagents or worktrees are not equivalent; skip steps that need the Cursor cloud service itself. |
 | Cursor Automations and Bugbot-specific steps | Unsupported / skipped | Use the documented `Skipped in OpenCode: <step>. <reason>.` line. |
-| `cursor-team-kit` skills (`deslop`, `control-ui`, `control-cli`) | Not bundled | Use a locally installed `deslop` if present; otherwise skip the others with a line. |
+| `cursor-team-kit` `deslop` | Supported | Installed from the official `cursor-team-kit` plugin (`deslop/SKILL.md`) and exposed as `/deslop`. In OpenCode it takes precedence over other global `deslop` skills. |
+| `cursor-team-kit` `control-ui` / `control-cli` | Not bundled | Skip those steps with the documented skip line and report them. |
 | PR creation and triage | Supported | Use forge commands such as `gh` in place of Cursor's built-in PR tool. |
 
 ## Official plugin harnesses

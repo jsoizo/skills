@@ -4,7 +4,9 @@ This package makes the official [pstack](https://github.com/cursor/plugins/tree/
 
 The official pstack source is vendored under `vendor/pstack` as a git subtree, pinned by
 `packages/pstack/upstream.json`. Cursor, Claude Code, and Codex use the official plugin or its official
-Claude Code-compatible harness tree. OpenCode uses the generated adapter in this package.
+Claude Code-compatible harness tree. OpenCode uses the generated adapter in this package. The official
+`cursor-team-kit` `deslop` skill (also from `cursor/plugins` at the same pinned commit) is vendored under
+`packages/pstack/vendor/cursor-team-kit/` so `/deslop` resolves to the official skill.
 
 ## Harness support
 
@@ -60,11 +62,12 @@ The installer writes only its managed files:
 
 ```text
 ~/.config/opencode/
-├── skills/<pstack-skill>/...       # 60 official skills, full directories
+├── skills/<pstack-skill>/...       # 60 official pstack skills, full directories
+├── skills/deslop/SKILL.md          # official cursor-team-kit deslop (overrides other global deslop)
 ├── agents/poteto-agent.md
 ├── agents/comment-sicko.md
 ├── agents/pstack-role-*.md         # generated after /setup-pstack
-├── commands/<user-skill>.md        # 36 entry-point commands
+├── commands/<user-skill>.md        # 37 entry-point commands
 └── pstack/
     ├── opencode-tools.md           # Cursor-to-OpenCode mapping
     ├── FEATURE-MATRIX.md
@@ -73,6 +76,7 @@ The installer writes only its managed files:
     ├── tool/apply-models.mjs       # setup-pstack helper
     ├── tool/models.mjs
     ├── LICENSE
+    ├── LICENSES/cursor-team-kit-LICENSE
     ├── manifest.json               # source commit, version, file hashes
     └── upstream/                   # README, plugin.json, docs
 ```

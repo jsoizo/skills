@@ -10,7 +10,8 @@ const PACKAGE_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(PACKAGE_DIR, "../..")
 export const DEFAULT_SOURCE = path.join(REPO_ROOT, "vendor/pstack")
 export const DEFAULT_OUT = path.join(REPO_ROOT, "dist/opencode")
-export const ADAPTER_VERSION = "1"
+export const ADAPTER_VERSION = "2"
+export const INTENTIONAL_OVERRIDE_SKILLS = new Set(["deslop"])
 
 export function defaultConfigDir() {
   const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
@@ -192,17 +193,33 @@ export function generateOpenCode({
   copyFile(path.join(PACKAGE_DIR, "apply-models.mjs"), "pstack/tool/apply-models.mjs")
   copyFile(path.join(PACKAGE_DIR, "models.mjs"), "pstack/tool/models.mjs")
 
-  // Skills.
-  const skillIds = fs
-    .readdirSync(path.join(resolvedSource, "skills"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
+  // Skills. Extra skills from cursor-team-kit intentionally override same-ID skills from other sources.
+  const skillSources = new Map()
+  const upstreamSkillsDir = path.join(resolvedSource, "skills")
+  for (const entry of fs.readdirSync(upstreamSkillsDir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      skillSources.set(entry.name, { dir: path.join(upstreamSkillsDir, entry.name), origin: "pstack" })
+    }
+  }
+  const teamKit = lock.cursorTeamKit
+  if (teamKit) {
+    const teamKitRoot = path.join(PACKAGE_DIR, "vendor/cursor-team-kit")
+    copyFile(path.join(teamKitRoot, "LICENSE"), "pstack/LICENSES/cursor-team-kit-LICENSE")
+    for (const id of teamKit.skills) {
+      const dir = path.join(teamKitRoot, id)
+      if (!fs.existsSync(path.join(dir, "SKILL.md"))) {
+        throw new Error(`Vendored cursor-team-kit skill is missing: ${dir}`)
+      }
+      skillSources.set(id, { dir, origin: "cursor-team-kit" })
+    }
+  }
+  const skillIds = [...skillSources.keys()].sort()
   if (skillIds.length === 0) throw new Error("No skills found in upstream tree")
 
   const skillDescriptions = new Map()
   for (const id of skillIds) {
-    const sourceSkillDir = path.join(resolvedSource, "skills", id)
+    const source = skillSources.get(id)
+    const sourceSkillDir = source.dir
     const skillFile = path.join(sourceSkillDir, "SKILL.md")
     const original = fs.readFileSync(skillFile, "utf8")
     const parts = splitFrontmatter(original, skillFile)
@@ -210,7 +227,9 @@ export function generateOpenCode({
     if (!description) throw new Error(`Skill ${id} has no description`)
     skillDescriptions.set(id, description)
     let adapted
-    if (id === "setup-pstack") {
+    if (source.origin === "cursor-team-kit") {
+      adapted = original
+    } else if (id === "setup-pstack") {
       const template = renderTemplate(
         fs.readFileSync(path.join(templateDir, "setup-pstack-opencode.md"), "utf8"),
         resolvedConfig,
@@ -221,6 +240,7 @@ export function generateOpenCode({
     }
     copyTree(sourceSkillDir, path.join("skills", id), (rel, sourceFile) => {
       if (rel === "SKILL.md") return adapted
+      if (source.origin === "cursor-team-kit") return undefined
       if (rel.endsWith(".md")) return adaptExternalLinks(fs.readFileSync(sourceFile, "utf8"))
       return undefined
     })
@@ -285,12 +305,14 @@ export function generateOpenCode({
   for (const id of commandIds) {
     const description = skillDescriptions.get(id)
     const skillPath = path.join(skillsDir, id, "SKILL.md")
+    const origin = skillSources.get(id).origin
+    const originLabel = origin === "cursor-team-kit" ? "official cursor-team-kit" : "official pstack"
     const lines = [
       "---",
       `description: ${JSON.stringify(description)}`,
       "---",
       "",
-      `You are invoking the official pstack skill \`${id}\` through its OpenCode adapter.`,
+      `You are invoking the ${originLabel} skill \`${id}\` through its OpenCode adapter.`,
       "",
       `1. Read \`${adapterPath}\` and follow its Cursor-to-OpenCode mapping for tools, subagents, slash-command references, models, and paths.`,
       `2. Read \`${skillPath}\` in full, then follow that skill for the user's request. Supporting files are relative to that skill directory.`,
@@ -317,6 +339,15 @@ export function generateOpenCode({
       commit: lock.commit,
       splitCommit: lock.splitCommit,
       version: pluginJson.version,
+      cursorTeamKit: lock.cursorTeamKit
+        ? {
+            repository: lock.cursorTeamKit.repository,
+            path: lock.cursorTeamKit.path,
+            commit: lock.cursorTeamKit.commit,
+            version: lock.cursorTeamKit.version,
+            skills: lock.cursorTeamKit.skills,
+          }
+        : undefined,
     },
     files: sortedFiles,
   }

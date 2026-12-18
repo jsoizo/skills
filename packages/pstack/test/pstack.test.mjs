@@ -46,11 +46,13 @@ test("generates the complete OpenCode tree from official pstack", () => {
     const outDir = path.join(root, "out")
     const result = generateOpenCode({ configDir, outDir })
     const { manifest, counts } = result
-    assert.equal(counts.skills, 60)
+    assert.equal(counts.skills, 61)
     assert.equal(counts.agents, 2)
-    assert.equal(counts.commands, 36)
+    assert.equal(counts.commands, 37)
     assert.equal(manifest.source.commit, lock.commit)
     assert.equal(manifest.source.version, lock.version)
+    assert.equal(manifest.source.cursorTeamKit.commit, lock.cursorTeamKit.commit)
+    assert.deepEqual(manifest.source.cursorTeamKit.skills, ["deslop"])
 
     const sourceSkills = fs
       .readdirSync(path.join(DEFAULT_SOURCE, "skills"), { withFileTypes: true })
@@ -62,7 +64,16 @@ test("generates the complete OpenCode tree from official pstack", () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort()
-    assert.deepEqual(installedSkills, sourceSkills)
+    assert.deepEqual(installedSkills, [...sourceSkills, "deslop"].sort())
+
+    const vendoredDeslop = path.join(PACKAGE_DIR, "vendor/cursor-team-kit/deslop/SKILL.md")
+    assert.equal(
+      fs.readFileSync(path.join(outDir, "skills/deslop/SKILL.md"), "utf8"),
+      fs.readFileSync(vendoredDeslop, "utf8"),
+    )
+    assert.ok(fs.existsSync(path.join(outDir, "commands/deslop.md")))
+    assert.ok(fs.readFileSync(path.join(outDir, "commands/deslop.md"), "utf8").includes("official cursor-team-kit"))
+    assert.ok(fs.existsSync(path.join(outDir, "pstack/LICENSES/cursor-team-kit-LICENSE")))
 
     for (const id of sourceSkills) {
       const sourceDir = path.join(DEFAULT_SOURCE, "skills", id)
@@ -132,7 +143,7 @@ test("generates the complete OpenCode tree from official pstack", () => {
     assert.match(sicko, /never edit or write files/)
 
     const commands = listFiles(path.join(outDir, "commands"))
-    assert.equal(commands.length, 36)
+    assert.equal(commands.length, 37)
     assert.ok(commands.every((file) => !path.basename(file).startsWith("principle-")))
     const potetoCommand = fs.readFileSync(path.join(outDir, "commands/poteto-mode.md"), "utf8")
     assert.ok(potetoCommand.includes("$ARGUMENTS"))
@@ -199,8 +210,8 @@ test("installs idempotently without touching unrelated OpenCode files", () => {
       "AGENTS.md": "custom instructions\n",
     })
     const first = installOpenCode({ configDir, homeDir })
-    assert.equal(first.counts.skills, 60)
-    assert.equal(first.counts.commands, 36)
+    assert.equal(first.counts.skills, 61)
+    assert.equal(first.counts.commands, 37)
     assert.ok(fs.existsSync(path.join(configDir, "skills/poteto-mode/SKILL.md")))
     assert.ok(fs.existsSync(path.join(configDir, "agents/poteto-agent.md")))
     assert.ok(fs.existsSync(path.join(configDir, "agents/comment-sicko.md")))
@@ -440,6 +451,28 @@ test("apply-models generates role agents and stays compatible with the installer
     assert.doesNotMatch(splitFrontmatter(aliasAgent, "alias").yaml, /^model:/m)
     assert.ok(!fs.existsSync(path.join(configDir, "agents/pstack-role-feature-refactoring.md")))
     assert.ok(!fs.existsSync(path.join(configDir, "agents/pstack-role-arena-runners-1.md")))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("official cursor-team-kit deslop overrides an existing global deslop", () => {
+  const root = tempDir("pstack-deslop-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".config/opencode")
+    writeTree(path.join(homeDir, ".agents/skills/deslop"), {
+      "SKILL.md": "---\nname: deslop\ndescription: local deslop\n---\nlocal body\n",
+    })
+    const installed = installOpenCode({ configDir, homeDir })
+    assert.equal(installed.counts.skills, 61)
+    assert.ok(
+      installed.warnings.some((warning) => warning.includes("deslop") && warning.includes("overrides existing")),
+    )
+    assert.equal(
+      fs.readFileSync(path.join(configDir, "skills/deslop/SKILL.md"), "utf8"),
+      fs.readFileSync(path.join(PACKAGE_DIR, "vendor/cursor-team-kit/deslop/SKILL.md"), "utf8"),
+    )
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

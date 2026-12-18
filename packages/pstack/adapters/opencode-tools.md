@@ -121,7 +121,7 @@ placeholder and name it.
 | Cursor cloud agents | Degraded as in Subagents. Skip a step that needs the cloud agent's dashboard, machine, or isolation itself. |
 | A built-in PR tool | Use the forge command the step gives, such as `gh pr create`. That is not a skip, so write no line. |
 | `/loop` | No exact OpenCode equivalent. Use the skill's autonomous/run-until-done rules directly; do not claim a loop was scheduled if it was not. |
-| `cursor-team-kit` skills (`/deslop`, `control-ui`, `control-cli`) | Not bundled with pstack. Use a locally installed `deslop` skill when the user has one; otherwise skip `control-ui` or `control-cli` with the skip line and report it. |
+| `cursor-team-kit` skills (`/deslop`, `control-ui`, `control-cli`) | `deslop` is installed from the official `cursor-team-kit` plugin; read `{{SKILLS_DIR}}/deslop/SKILL.md` and follow it. `control-ui` and `control-cli` are still not bundled; skip them with the skip line and report it. |
 
 ## Feature status in this adapter
 
