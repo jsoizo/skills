@@ -136,6 +136,16 @@ export function updateOfficialHarnesses() {
   return results
 }
 
+function printDuplicates(duplicates) {
+  for (const duplicate of duplicates || []) {
+    if (duplicate.enabled) {
+      console.warn(
+        `  warning: another enabled pstack plugin exists in Codex: ${duplicate.pluginId} ${duplicate.version}. Disable it if skills collide.`,
+      )
+    }
+  }
+}
+
 function printResult(result) {
   if (!result.available) {
     console.log(`${result.harness}: command not found, skipped`)
@@ -147,19 +157,14 @@ function printResult(result) {
   }
   if (!result.installed) {
     console.log(`${result.harness}: not installed (${result.message})`)
+    printDuplicates(result.duplicates)
     return
   }
   const state = result.enabled ? "enabled" : "disabled"
   console.log(
     `${result.harness}: pstack@cursor-plugins ${result.version} (${state}), upstream lock ${result.lockVersion}: ${result.action}`,
   )
-  for (const duplicate of result.duplicates || []) {
-    if (duplicate.enabled) {
-      console.warn(
-        `  warning: another enabled pstack plugin exists in Codex: ${duplicate.pluginId} ${duplicate.version}. Disable it if skills collide.`,
-      )
-    }
-  }
+  printDuplicates(result.duplicates)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

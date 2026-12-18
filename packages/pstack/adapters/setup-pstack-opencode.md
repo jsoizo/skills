@@ -18,7 +18,7 @@ slugs such as `claude-opus-5-5-xhigh-fast`.
 Run the installed helper:
 
 ```sh
-node {{PSTACK_DIR}}/tool/apply-models.mjs detect
+node "{{PSTACK_DIR}}/tool/apply-models.mjs" detect
 ```
 
 It reports the OpenCode model providers and which available models match the
@@ -26,7 +26,7 @@ pstack default families. When you need to inspect another model or its variants,
 run:
 
 ```sh
-node {{PSTACK_DIR}}/tool/apply-models.mjs list --search <text>
+node "{{PSTACK_DIR}}/tool/apply-models.mjs" list --search <text>
 ```
 
 Check whether `{{PSTACK_DIR}}/models.json` exists. If it does, read it and treat
@@ -48,13 +48,15 @@ one. With no config, say that `large` matches the skill defaults.
 For a fresh setup or a budget change, run:
 
 ```sh
-node {{PSTACK_DIR}}/tool/apply-models.mjs defaults --budget <large|medium|small>
+node "{{PSTACK_DIR}}/tool/apply-models.mjs" defaults --budget <large|medium|small>
 ```
 
 This prints a proposed `models.json` mapping every role to detected OpenCode
-model references. Report any warnings it prints. Show every role with its mapped
-model or model list, marking any `inherit-parent` fallback that has no detected
-model as needing a choice.
+model references. When `models.json` exists, it keeps roles that differ from the
+old budget's defaults and recomputes unmodified roles for the new budget. Report
+any warnings it prints. Show every role with its mapped model or model list,
+marking any `inherit-parent` fallback that has no detected model as needing a
+choice.
 
 Ask whether to accept the mapping as-is or change specific roles. Offer the
 detected OpenCode models at variants up to `xhigh` plus `inherit-parent` and
@@ -78,13 +80,13 @@ the write tool. Re-read the file and check that every role list is non-empty.
 Apply the accepted defaults directly:
 
 ```sh
-node {{PSTACK_DIR}}/tool/apply-models.mjs apply --budget <large|medium|small>
+node "{{PSTACK_DIR}}/tool/apply-models.mjs" apply --budget <large|medium|small>
 ```
 
 Or, after writing a customized `models.json`, apply the file:
 
 ```sh
-node {{PSTACK_DIR}}/tool/apply-models.mjs apply
+node "{{PSTACK_DIR}}/tool/apply-models.mjs" apply
 ```
 
 The helper validates every real model reference and variant against the detected

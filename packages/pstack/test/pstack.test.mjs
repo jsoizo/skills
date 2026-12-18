@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -120,8 +121,8 @@ test("generates the complete OpenCode tree from official pstack", () => {
     assert.ok(!fs.existsSync(path.join(outDir, "pstack/pstack-models.md")))
 
     const setupSkill = fs.readFileSync(path.join(outDir, "skills/setup-pstack/SKILL.md"), "utf8")
-    assert.ok(setupSkill.includes("apply-models.mjs detect"))
-    assert.ok(setupSkill.includes("apply-models.mjs defaults --budget"))
+    assert.ok(setupSkill.includes('apply-models.mjs" detect'))
+    assert.ok(setupSkill.includes('apply-models.mjs" defaults --budget'))
     assert.ok(setupSkill.includes("models.json"))
     assert.ok(setupSkill.includes("pstack-role-*.md"))
 
@@ -222,7 +223,8 @@ test("installs idempotently without touching unrelated OpenCode files", () => {
 
     const second = installOpenCode({ configDir, homeDir })
     assert.equal(second.added, 0)
-    assert.equal(second.updated, first.added)
+    assert.equal(second.updated, 0)
+    assert.equal(second.removed, 0)
     assert.deepEqual(second.warnings, [])
 
     const manifest = JSON.parse(fs.readFileSync(path.join(configDir, "pstack/manifest.json"), "utf8"))
@@ -364,6 +366,14 @@ test("builds budgeted OpenCode role defaults and validates references", () => {
   assert.throws(
     () =>
       validateModelsConfig(
+        { schema: 1, adapter: "opencode", budget: "large", roles: { "bug-fix": ["opencode/claude-opus-5-5#max"] } },
+        available,
+      ),
+    /above the xhigh cap/,
+  )
+  assert.throws(
+    () =>
+      validateModelsConfig(
         { schema: 1, adapter: "opencode", budget: "large", roles: { "bug-fix": ["opencode/missing-model#high"] } },
         available,
       ),
@@ -473,6 +483,228 @@ test("official cursor-team-kit deslop overrides an existing global deslop", () =
       fs.readFileSync(path.join(configDir, "skills/deslop/SKILL.md"), "utf8"),
       fs.readFileSync(path.join(PACKAGE_DIR, "vendor/cursor-team-kit/deslop/SKILL.md"), "utf8"),
     )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("installer rejects unsafe manifest paths and preserves outside files", () => {
+  const root = tempDir("pstack-traversal-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".config/opencode")
+    installOpenCode({ configDir, homeDir })
+    const victim = path.join(configDir, "..", "victim.txt")
+    fs.writeFileSync(victim, "keep me\n")
+    const manifestPath = path.join(configDir, "pstack/manifest.json")
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
+    manifest.files["../victim.txt"] = sha256("keep me\n")
+    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+
+    assert.throws(
+      () => installOpenCode({ configDir, homeDir }),
+      /existing manifest is not a valid pstack OpenCode manifest/,
+    )
+    assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n")
+    installOpenCode({ configDir, homeDir, force: true })
+    assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n")
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("installer flags unmanaged pstack role agent files", () => {
+  const root = tempDir("pstack-unmanaged-role-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".config/opencode")
+    installOpenCode({ configDir, homeDir })
+    writeTree(configDir, { "agents/pstack-role-rogue.md": "---\nname: pstack-role-rogue\n---\n" })
+    assert.throws(
+      () => installOpenCode({ configDir, homeDir }),
+      /agents\/pstack-role-rogue\.md: unmanaged pstack role agent file/,
+    )
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("apply-models refuses to orphan locally modified obsolete role files", () => {
+  const root = tempDir("pstack-obsolete-role-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".config/opencode")
+    installOpenCode({ configDir, homeDir })
+    const available = [
+      { providerID: "opencode", modelID: "claude-opus-5-5", variants: ["low", "medium", "high", "xhigh", "max"] },
+      { providerID: "opencode", modelID: "gemini-4-neon", variants: ["low", "medium", "high", "xhigh"] },
+    ]
+    applyModels({
+      configDir,
+      available,
+      config: {
+        schema: 1,
+        adapter: "opencode",
+        budget: "large",
+        defaults: 3,
+        roles: {
+          "bug-fix": ["opencode/claude-opus-5-5#xhigh"],
+          hillclimb: ["opencode/gemini-4-neon#xhigh"],
+        },
+      },
+    })
+    const hillclimbPath = path.join(configDir, "agents/pstack-role-hillclimb.md")
+    fs.appendFileSync(hillclimbPath, "\nlocal edit\n")
+    const manifestPath = path.join(configDir, "pstack/manifest.json")
+    const before = fs.readFileSync(manifestPath, "utf8")
+    assert.throws(
+      () =>
+        applyModels({
+          configDir,
+          available,
+          config: {
+            schema: 1,
+            adapter: "opencode",
+            budget: "large",
+            defaults: 3,
+            roles: { "bug-fix": ["opencode/claude-opus-5-5#high"] },
+          },
+        }),
+      /obsolete role files were modified locally: agents\/pstack-role-hillclimb\.md/,
+    )
+    assert.equal(fs.readFileSync(manifestPath, "utf8"), before)
+    assert.ok(fs.existsSync(hillclimbPath))
+    assert.equal(JSON.parse(before).files["agents/pstack-role-hillclimb.md"] !== undefined, true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("budget changes preserve customized role models", () => {
+  const available = [
+    { providerID: "opencode", modelID: "claude-opus-5-5", variants: ["low", "medium", "high", "xhigh", "max"] },
+    { providerID: "opencode", modelID: "claude-fable-5-2", variants: ["low", "medium", "high", "xhigh", "max"] },
+    { providerID: "opencode", modelID: "gemini-4-neon", variants: ["low", "medium", "high", "xhigh"] },
+  ]
+  const current = {
+    schema: 1,
+    adapter: "opencode",
+    budget: "large",
+    defaults: 3,
+    roles: {
+      "bug-fix": ["opencode-go/kimi-k3.1-pro#high"],
+      "feature, refactoring": ["opencode/claude-opus-5-5#xhigh"],
+    },
+  }
+  const next = buildDefaults("medium", available, current)
+  assert.deepEqual(next.config.roles["bug-fix"], ["opencode-go/kimi-k3.1-pro#high"])
+  assert.deepEqual(next.config.roles["feature, refactoring"], ["opencode/claude-opus-5-5#high"])
+
+  const root = tempDir("pstack-defaults-cli-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".config/opencode")
+    const binDir = path.join(root, "bin")
+    fs.mkdirSync(binDir, { recursive: true })
+    const fakeOpenCode = path.join(binDir, "opencode")
+    fs.writeFileSync(
+      fakeOpenCode,
+      `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify({
+        data: available.map((model) => ({
+          providerID: model.providerID,
+          modelID: model.modelID,
+          type: "chat",
+          variants: model.variants.map((id) => ({ id })),
+        })),
+      })}\nJSON\n`,
+    )
+    fs.chmodSync(fakeOpenCode, 0o755)
+    writeTree(configDir, { "pstack/models.json": `${JSON.stringify(current, null, 2)}\n` })
+    const cli = spawnSync(
+      process.execPath,
+      [path.join(PACKAGE_DIR, "apply-models.mjs"), "defaults", "--budget", "medium", "--config-dir", configDir],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${binDir}${path.delimiter}${process.env.PATH}` },
+      },
+    )
+    assert.equal(cli.status, 0, cli.stderr)
+    const proposed = JSON.parse(cli.stdout)
+    assert.deepEqual(proposed.roles["bug-fix"], ["opencode-go/kimi-k3.1-pro#high"])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("generated setup-pstack commands quote config paths with spaces", () => {
+  const root = tempDir("pstack-quoting-")
+  try {
+    const configDir = path.join(root, "fake home with spaces/opencode")
+    const outDir = path.join(root, "out")
+    generateOpenCode({ configDir, outDir })
+    const skill = fs.readFileSync(path.join(outDir, "skills/setup-pstack/SKILL.md"), "utf8")
+    const commandLines = skill
+      .split("\n")
+      .filter((line) => line.startsWith("node ") && line.includes("apply-models.mjs"))
+    assert.ok(commandLines.length >= 5)
+    for (const line of commandLines) {
+      assert.match(line, /^node "[^"]*apply-models\.mjs" /)
+    }
+    assert.ok(skill.includes(`node "${path.join(configDir, "pstack/tool/apply-models.mjs")}" detect`))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("official check warns about duplicate Codex plugins even when the official plugin is absent", () => {
+  const root = tempDir("pstack-official-")
+  try {
+    const binDir = path.join(root, "bin")
+    fs.mkdirSync(binDir, { recursive: true })
+    const fakeClaude = path.join(binDir, "claude")
+    fs.writeFileSync(
+      fakeClaude,
+      `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.287"; exit 0; fi
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then echo "[]"; exit 0; fi
+exit 1
+`,
+    )
+    const fakeCodex = path.join(binDir, "codex")
+    fs.writeFileSync(
+      fakeCodex,
+      `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex-cli 0.178.0"; exit 0; fi
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+cat <<'JSON'
+${JSON.stringify({
+  installed: [
+    {
+      pluginId: "pstack@pstack",
+      name: "pstack",
+      marketplaceName: "pstack",
+      version: "1.2.1",
+      installed: true,
+      enabled: true,
+    },
+  ],
+  available: [],
+})}
+JSON
+exit 0
+fi
+exit 1
+`,
+    )
+    fs.chmodSync(fakeClaude, 0o755)
+    fs.chmodSync(fakeCodex, 0o755)
+    const result = spawnSync(process.execPath, [path.join(PACKAGE_DIR, "official.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${binDir}${path.delimiter}${process.env.PATH}` },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /codex: not installed \(pstack@cursor-plugins is not installed\)/)
+    assert.match(result.stderr, /warning: another enabled pstack plugin exists in Codex: pstack@pstack 1\.2\.1/)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

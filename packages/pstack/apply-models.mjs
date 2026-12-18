@@ -76,6 +76,12 @@ function readManifest(configDir) {
   return { manifestPath, manifest: JSON.parse(fs.readFileSync(manifestPath, "utf8")) }
 }
 
+function readCurrentModelsConfig(configDir) {
+  const configPath = path.join(configDir, "pstack/models.json")
+  if (!fs.existsSync(configPath)) return undefined
+  return JSON.parse(fs.readFileSync(configPath, "utf8"))
+}
+
 export function applyModels({ configDir, config, available, writeConfigFile = true } = {}) {
   const resolvedConfigDir = path.resolve(configDir)
   const validated = validateModelsConfig(config, available)
@@ -106,21 +112,33 @@ export function applyModels({ configDir, config, available, writeConfigFile = tr
     )
   }
   const oldRolePaths = Object.keys(manifest.files || {}).filter(
-    (rel) => /^agents\/pstack-role-.*\.md$/.test(rel) || rel === "pstack/pstack-models.md",
+    (rel) => /^agents\/pstack-role-[^/\\]*\.md$/.test(rel) || rel === "pstack/pstack-models.md",
   )
+  const removableRolePaths = []
+  const obsoleteConflicts = []
   for (const rel of oldRolePaths) {
+    if (artifacts.has(rel)) continue
     const target = path.join(resolvedConfigDir, rel)
-    if (!artifacts.has(rel)) {
-      if (fs.existsSync(target)) {
-        const currentHash = sha256(fs.readFileSync(target))
-        if (currentHash === manifest.files[rel]) {
-          fs.rmSync(target, { force: true })
-        } else {
-          warnings.push(`Leaving modified obsolete role file in place: ${rel}`)
-        }
+    if (fs.existsSync(target)) {
+      const currentHash = sha256(fs.readFileSync(target))
+      if (currentHash === manifest.files[rel]) {
+        removableRolePaths.push(rel)
+      } else {
+        obsoleteConflicts.push(rel)
       }
-      delete manifest.files[rel]
+    } else {
+      removableRolePaths.push(rel)
     }
+  }
+  if (obsoleteConflicts.length > 0) {
+    throw new Error(
+      `Refusing to apply pstack model configuration because obsolete role files were modified locally: ${obsoleteConflicts.join(", ")}. Restore or remove them before retrying.`,
+    )
+  }
+  for (const rel of removableRolePaths) {
+    const target = path.join(resolvedConfigDir, rel)
+    fs.rmSync(target, { force: true })
+    delete manifest.files[rel]
   }
 
   if (writeConfigFile) {
@@ -191,7 +209,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     } else if (args.command === "defaults") {
       if (!args.budget) throw new Error("defaults requires --budget large|medium|small")
       const available = loadAvailableModels()
-      const { config, warnings } = buildDefaults(args.budget, available)
+      const configDir = resolveConfigDir(args.configDir)
+      const current = readCurrentModelsConfig(configDir)
+      const currentValidated = current ? validateModelsConfig(current) : undefined
+      const { config, warnings } = buildDefaults(args.budget, available, currentValidated)
       for (const warning of warnings) console.error(`Warning: ${warning}`)
       console.log(JSON.stringify(config, null, 2))
     } else if (args.command === "apply") {
@@ -199,7 +220,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const available = loadAvailableModels()
       let config
       if (args.budget) {
-        const built = buildDefaults(args.budget, available)
+        const current = readCurrentModelsConfig(configDir)
+        const currentValidated = current ? validateModelsConfig(current) : undefined
+        const built = buildDefaults(args.budget, available, currentValidated)
         config = built.config
         for (const warning of built.warnings) console.error(`Warning: ${warning}`)
       } else {

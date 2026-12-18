@@ -145,6 +145,13 @@ export function validateModelsConfig(config, available) {
       throw new Error(`Role "${label}" must have a non-empty list of model values`)
     }
     const normalized = values.map((value) => normalizeValue(value))
+    for (const value of normalized) {
+      if (ALIASES.has(value)) continue
+      const parsed = parseModelRef(value)
+      if (parsed.variant === "max") {
+        throw new Error(`Variant "max" for "${label}" (${value}) is above the xhigh cap`)
+      }
+    }
     if (available && Array.isArray(available)) {
       for (const value of normalized) {
         if (ALIASES.has(value)) continue
@@ -202,11 +209,31 @@ export function resolveDefaultModel(available, baseModel, effort) {
   return undefined
 }
 
-export function buildDefaults(budget, available) {
+export function buildDefaults(budget, available, currentConfig) {
   if (!(budget in BUDGET_EFFORT)) throw new Error(`Unknown budget: ${budget}`)
   const warnings = []
   const roles = {}
+  const currentRoles =
+    currentConfig?.roles && typeof currentConfig.roles === "object" && !Array.isArray(currentConfig.roles)
+      ? currentConfig.roles
+      : undefined
+  const oldDefaultRoles =
+    currentConfig && currentConfig.budget in BUDGET_EFFORT
+      ? buildDefaults(currentConfig.budget, available).config.roles
+      : undefined
   for (const spec of ROLE_SPECS) {
+    if (currentRoles && Array.isArray(currentRoles[spec.label])) {
+      const currentValues = currentRoles[spec.label].map((value) => normalizeValue(value))
+      const oldDefaults = oldDefaultRoles?.[spec.label]
+      const unchanged =
+        oldDefaults &&
+        currentValues.length === oldDefaults.length &&
+        currentValues.every((value, index) => value === oldDefaults[index])
+      if (!unchanged) {
+        roles[spec.label] = currentValues
+        continue
+      }
+    }
     const values = []
     for (const [baseModel, defaultEffort] of spec.defaults) {
       const effort = shiftEffort(defaultEffort, budget)

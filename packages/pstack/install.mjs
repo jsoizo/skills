@@ -22,12 +22,34 @@ function hashFile(file) {
   return sha256(fs.readFileSync(file))
 }
 
+function isSafeRelativePath(rel) {
+  if (typeof rel !== "string" || rel.length === 0 || rel.includes("\0") || rel.includes("\\")) return false
+  if (path.posix.isAbsolute(rel)) return false
+  const normalized = path.posix.normalize(rel)
+  return normalized === rel && normalized !== "." && normalized !== ".." && !normalized.startsWith("../")
+}
+
+function resolveInside(root, rel) {
+  if (!isSafeRelativePath(rel)) return undefined
+  return path.resolve(root, ...rel.split("/"))
+}
+
+function isValidManifest(manifest) {
+  if (manifest?.schema !== 1 || manifest?.adapter !== "opencode") return false
+  if (!manifest.files || typeof manifest.files !== "object" || Array.isArray(manifest.files)) return false
+  for (const [rel, hash] of Object.entries(manifest.files)) {
+    if (!isSafeRelativePath(rel)) return false
+    if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) return false
+  }
+  return true
+}
+
 function readOldManifest(configDir) {
   const manifestPath = path.join(configDir, MANIFEST_REL)
   if (!fs.existsSync(manifestPath)) return { manifest: undefined, invalid: false }
   try {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
-    if (manifest?.schema !== 1 || manifest?.adapter !== "opencode" || typeof manifest.files !== "object") {
+    if (!isValidManifest(manifest)) {
       return { manifest: undefined, invalid: true }
     }
     return { manifest, invalid: false }
@@ -67,11 +89,13 @@ export function installOpenCode({
     }
 
     const planned = [...Object.keys(newFiles), MANIFEST_REL].sort()
-    const existed = new Set()
     for (const rel of planned) {
-      const target = path.join(resolvedConfig, rel)
+      const target = resolveInside(resolvedConfig, rel)
+      if (!target) {
+        conflicts.push({ path: rel, reason: "generated file path escapes the config directory" })
+        continue
+      }
       if (!fs.existsSync(target)) continue
-      existed.add(rel)
       if (rel === MANIFEST_REL) {
         if (!oldManifest) {
           conflicts.push({ path: rel, reason: "unmanaged existing file" })
@@ -84,6 +108,16 @@ export function installOpenCode({
         path: rel,
         reason: oldHash ? "managed file was modified locally" : "unmanaged existing file",
       })
+    }
+
+    const agentsDir = path.join(resolvedConfig, "agents")
+    if (fs.existsSync(agentsDir)) {
+      for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !/^pstack-role-.*\.md$/.test(entry.name)) continue
+        const rel = `agents/${entry.name}`
+        if (newFiles[rel] || oldFiles[rel]) continue
+        conflicts.push({ path: rel, reason: "unmanaged pstack role agent file" })
+      }
     }
 
     const skillIds = Object.keys(newFiles)
@@ -117,10 +151,13 @@ export function installOpenCode({
       .sort()
     const removableObsolete = []
     for (const rel of obsolete) {
-      const target = path.join(resolvedConfig, rel)
+      const target = resolveInside(resolvedConfig, rel)
+      if (!target) continue
       if (!fs.existsSync(target)) continue
       if (hashFile(target) === oldFiles[rel]) {
         removableObsolete.push(rel)
+      } else if (/^agents\/pstack-role-.*\.md$/.test(rel)) {
+        conflicts.push({ path: rel, reason: "managed obsolete role agent was modified locally" })
       } else {
         warnings.push(`Leaving modified obsolete file in place: ${rel}`)
       }
@@ -146,21 +183,26 @@ export function installOpenCode({
       dryRun,
     }
     for (const rel of planned) {
-      if (existed.has(rel)) summary.updated += 1
-      else summary.added += 1
+      const sourceFile = path.join(staging, rel)
+      const target = resolveInside(resolvedConfig, rel)
+      if (!target) continue
+      if (!fs.existsSync(target)) summary.added += 1
+      else if (hashFile(target) !== hashFile(sourceFile)) summary.updated += 1
     }
     if (dryRun) return summary
 
     for (const rel of Object.keys(newFiles).sort()) {
       const sourceFile = path.join(staging, rel)
-      const target = path.join(resolvedConfig, rel)
+      const target = resolveInside(resolvedConfig, rel)
+      if (!target) throw new Error(`Refusing to write unsafe path: ${rel}`)
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.copyFileSync(sourceFile, target)
       const mode = fs.statSync(sourceFile).mode & 0o777
       fs.chmodSync(target, mode)
     }
     for (const rel of removableObsolete) {
-      fs.rmSync(path.join(resolvedConfig, rel), { force: true })
+      const target = resolveInside(resolvedConfig, rel)
+      if (target) fs.rmSync(target, { force: true })
     }
     const manifestSource = path.join(staging, MANIFEST_REL)
     const manifestTarget = path.join(resolvedConfig, MANIFEST_REL)
