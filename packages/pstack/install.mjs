@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import {
+  ADAPTER_VERSION,
+  DEFAULT_SOURCE,
+  defaultConfigDir,
+  generateOpenCode,
+  sha256,
+} from "./generate.mjs"
+
+const MANIFEST_REL = "pstack/manifest.json"
+
+function toPosix(value) {
+  return value.split(path.sep).join("/")
+}
+
+function hashFile(file) {
+  return sha256(fs.readFileSync(file))
+}
+
+function readOldManifest(configDir) {
+  const manifestPath = path.join(configDir, MANIFEST_REL)
+  if (!fs.existsSync(manifestPath)) return { manifest: undefined, invalid: false }
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
+    if (manifest?.schema !== 1 || manifest?.adapter !== "opencode" || typeof manifest.files !== "object") {
+      return { manifest: undefined, invalid: true }
+    }
+    return { manifest, invalid: false }
+  } catch {
+    return { manifest: undefined, invalid: true }
+  }
+}
+
+export function installOpenCode({
+  configDir = defaultConfigDir(),
+  sourceDir = DEFAULT_SOURCE,
+  homeDir = os.homedir(),
+  force = false,
+  dryRun = false,
+} = {}) {
+  const resolvedConfig = path.resolve(configDir)
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "pstack-opencode-"))
+  try {
+    const generated = generateOpenCode({
+      sourceDir,
+      outDir: staging,
+      configDir: resolvedConfig,
+    })
+    const newManifest = generated.manifest
+    const oldState = readOldManifest(resolvedConfig)
+    const oldManifest = oldState.manifest
+    const oldFiles = oldManifest?.files ?? {}
+    const newFiles = newManifest.files
+
+    const conflicts = []
+    if (oldState.invalid) {
+      conflicts.push({
+        path: MANIFEST_REL,
+        reason: "existing manifest is not a valid pstack OpenCode manifest",
+      })
+    }
+
+    const planned = [...Object.keys(newFiles), MANIFEST_REL].sort()
+    const existed = new Set()
+    for (const rel of planned) {
+      const target = path.join(resolvedConfig, rel)
+      if (!fs.existsSync(target)) continue
+      existed.add(rel)
+      if (rel === MANIFEST_REL) {
+        if (!oldManifest) {
+          conflicts.push({ path: rel, reason: "unmanaged existing file" })
+        }
+        continue
+      }
+      const oldHash = oldFiles[rel]
+      if (oldHash && hashFile(target) === oldHash) continue
+      conflicts.push({
+        path: rel,
+        reason: oldHash ? "managed file was modified locally" : "unmanaged existing file",
+      })
+    }
+
+    const skillIds = Object.keys(newFiles)
+      .map((rel) => rel.match(/^skills\/([^/]+)\/SKILL\.md$/)?.[1])
+      .filter(Boolean)
+      .sort()
+    const otherSkillRoots = [
+      { label: path.join(homeDir, ".claude", "skills"), root: path.join(homeDir, ".claude", "skills") },
+      { label: path.join(homeDir, ".agents", "skills"), root: path.join(homeDir, ".agents", "skills") },
+    ]
+    for (const id of skillIds) {
+      for (const other of otherSkillRoots) {
+        const otherPath = path.join(other.root, id)
+        if (fs.existsSync(otherPath)) {
+          conflicts.push({
+            path: toPosix(path.join(other.label, id)),
+            reason: "another global skill source already defines this skill ID (possible double installation)",
+          })
+        }
+      }
+    }
+
+    const obsolete = Object.keys(oldFiles)
+      .filter((rel) => !Object.prototype.hasOwnProperty.call(newFiles, rel))
+      .sort()
+    const removableObsolete = []
+    const warnings = []
+    for (const rel of obsolete) {
+      const target = path.join(resolvedConfig, rel)
+      if (!fs.existsSync(target)) continue
+      if (hashFile(target) === oldFiles[rel]) {
+        removableObsolete.push(rel)
+      } else {
+        warnings.push(`Leaving modified obsolete file in place: ${rel}`)
+      }
+    }
+
+    if (conflicts.length > 0 && !force) {
+      const message = conflicts.map((conflict) => `  ${conflict.path}: ${conflict.reason}`).join("\n")
+      throw new Error(
+        `Refusing to install because of conflicts. Fix them or rerun with --force to overwrite managed target files only:\n${message}`,
+      )
+    }
+
+    const summary = {
+      configDir: resolvedConfig,
+      counts: generated.counts,
+      adapterVersion: ADAPTER_VERSION,
+      sourceVersion: newManifest.source.version,
+      sourceCommit: newManifest.source.commit,
+      added: 0,
+      updated: 0,
+      removed: removableObsolete.length,
+      warnings,
+      dryRun,
+    }
+    for (const rel of planned) {
+      if (existed.has(rel)) summary.updated += 1
+      else summary.added += 1
+    }
+    if (dryRun) return summary
+
+    for (const rel of Object.keys(newFiles).sort()) {
+      const sourceFile = path.join(staging, rel)
+      const target = path.join(resolvedConfig, rel)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(sourceFile, target)
+      const mode = fs.statSync(sourceFile).mode & 0o777
+      fs.chmodSync(target, mode)
+    }
+    for (const rel of removableObsolete) {
+      fs.rmSync(path.join(resolvedConfig, rel), { force: true })
+    }
+    const manifestSource = path.join(staging, MANIFEST_REL)
+    const manifestTarget = path.join(resolvedConfig, MANIFEST_REL)
+    fs.mkdirSync(path.dirname(manifestTarget), { recursive: true })
+    fs.copyFileSync(manifestSource, manifestTarget)
+    fs.chmodSync(manifestTarget, 0o644)
+
+    return summary
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+function parseArgs(argv) {
+  const args = { harness: "opencode", configDir: defaultConfigDir(), force: false, dryRun: false }
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    if (arg === "--harness") args.harness = argv[++index]
+    else if (arg === "--config-dir") args.configDir = path.resolve(argv[++index])
+    else if (arg === "--force") args.force = true
+    else if (arg === "--dry-run") args.dryRun = true
+    else if (arg === "--help" || arg === "-h") args.help = true
+    else throw new Error(`Unknown argument: ${arg}`)
+  }
+  return args
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = parseArgs(process.argv.slice(2))
+  if (args.help) {
+    console.log(
+      "Usage: node install.mjs [--harness opencode] [--config-dir ~/.config/opencode] [--dry-run] [--force]",
+    )
+    process.exit(0)
+  }
+  if (args.harness !== "opencode") {
+    console.error(
+      `Harness '${args.harness}' uses the official pstack plugin, not this OpenCode installer. See packages/pstack/README.md.`,
+    )
+    process.exit(2)
+  }
+  try {
+    const result = installOpenCode(args)
+    const action = result.dryRun ? "Would install" : "Installed"
+    console.log(
+      `${action} pstack ${result.sourceVersion} for OpenCode in ${result.configDir}: ${result.counts.skills} skills, ${result.counts.agents} agents, ${result.counts.commands} commands (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
+    )
+    for (const warning of result.warnings) console.warn(`Warning: ${warning}`)
+  } catch (error) {
+    console.error(error.message)
+    process.exit(1)
+  }
+}

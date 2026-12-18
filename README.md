@@ -23,6 +23,11 @@ skills/
     └── agents/         # optional: agent-specific metadata (e.g. openai.yaml for Codex)
 ```
 
+## Other packages
+
+- [pstack](packages/pstack/README.md): official pstack adapter for OpenCode plus checks for the official
+  Claude Code and Codex plugins. The upstream pstack tree is vendored with git subtree under `vendor/pstack`.
+
 ## Installation
 
 With the [skills CLI](https://github.com/vercel-labs/skills):
