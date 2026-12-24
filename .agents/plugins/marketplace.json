@@ -1,0 +1,15 @@
+{
+  "name": "jsoizo-skills",
+  "plugins": [
+    {
+      "name": "pstack",
+      "source": {
+        "source": "local",
+        "path": "./vendor/pstack"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    }
+  ]
+}

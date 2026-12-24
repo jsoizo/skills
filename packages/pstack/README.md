@@ -3,8 +3,9 @@
 This package makes the official [pstack](https://github.com/cursor/plugins/tree/main/pstack) available in coding agents.
 
 The official pstack source is vendored under `vendor/pstack` as a git subtree, pinned by
-`packages/pstack/upstream.json`. Cursor, Claude Code, and Codex use the official plugin or its official
-Claude Code-compatible harness tree. OpenCode uses the generated adapter in this package. The official
+`packages/pstack/upstream.json`. Cursor and Claude Code use the official plugin. Codex installs the
+vendored tree from this repository's local marketplace. OpenCode uses the generated adapter in this package.
+The official
 `cursor-team-kit` `deslop` skill (also from `cursor/plugins` at the same pinned commit) is vendored under
 `packages/pstack/vendor/cursor-team-kit/` so `/deslop` resolves to the official skill.
 
@@ -14,32 +15,41 @@ Claude Code-compatible harness tree. OpenCode uses the generated adapter in this
 | --- | --- |
 | Cursor | Official pstack plugin. Nothing to do here. |
 | Claude Code | Official `cursor/plugins` marketplace plugin (`pstack@cursor-plugins`). |
-| Codex | Official `cursor/plugins` marketplace plugin (its Claude Code-compatible harness tree). |
+| Codex | `pstack@jsoizo-skills` from this repository's local marketplace. |
 | OpenCode | Generated adapter from `vendor/pstack` (skills, subagents, commands, and Cursor-to-OpenCode mapping). |
 
-### Official harnesses (Claude Code / Codex)
+### Codex
 
-Install the official plugin with each harness's own marketplace commands:
+From the repository root:
 
 ```sh
-# Claude Code
-claude plugin marketplace add cursor/plugins
-claude plugin install pstack@cursor-plugins
-
-# Codex
-codex plugin marketplace add cursor/plugins
-codex plugin add pstack@cursor-plugins
+codex plugin marketplace add "$PWD"
+codex plugin add pstack@jsoizo-skills
 ```
 
-Check versions against the subtree lock, and refresh official marketplaces:
+If `pstack@cursor-plugins` is enabled, set `enabled = false` in its section in
+`~/.codex/config.toml` to avoid duplicate skills. Open a new Codex session after switching.
+After updating `vendor/pstack`, rerun `codex plugin add pstack@jsoizo-skills` to refresh the installed copy.
+
+### Claude Code
+
+Install the official plugin:
+
+```sh
+claude plugin marketplace add cursor/plugins
+claude plugin install pstack@cursor-plugins
+```
+
+### Official plugin checks
+
+Check official plugin versions against the subtree lock, or refresh their marketplaces:
 
 ```sh
 node packages/pstack/official.mjs
 node packages/pstack/official.mjs --update
 ```
 
-The check script warns when another enabled plugin named `pstack` exists in Codex. Disable or remove
-non-official copies if their skills collide.
+The check script reports other enabled Codex pstack installs alongside the official plugin.
 
 ### OpenCode
 

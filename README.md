@@ -25,8 +25,8 @@ skills/
 
 ## Other packages
 
-- [pstack](packages/pstack/README.md): official pstack adapter for OpenCode plus checks for the official
-  Claude Code and Codex plugins. The upstream pstack tree is vendored with git subtree under `vendor/pstack`.
+- [pstack](packages/pstack/README.md): local marketplace for Codex, an adapter for OpenCode, and
+  checks for official plugin installs. The upstream pstack tree is vendored under `vendor/pstack`.
 
 ## Installation
 
