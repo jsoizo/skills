@@ -17,6 +17,7 @@ The official
 | Claude Code | Official `cursor/plugins` marketplace plugin (`pstack@cursor-plugins`). |
 | Codex | `pstack@jsoizo-skills` from this repository's local marketplace. |
 | OpenCode | Generated adapter from `vendor/pstack` (skills, subagents, commands, and Cursor-to-OpenCode mapping). |
+| Antigravity | Generated native plugin from `vendor/pstack` (`plugin.json`, skills, subagents, and Cursor-to-Antigravity mapping). |
 
 ### Codex
 
@@ -50,6 +51,45 @@ node packages/pstack/official.mjs --update
 ```
 
 The check script reports other enabled Codex pstack installs alongside the official plugin.
+
+### Antigravity
+
+Generate and install pstack as a native Antigravity plugin under `~/.gemini/config/plugins/pstack`:
+
+```sh
+node packages/pstack/install.mjs --harness antigravity --dry-run
+node packages/pstack/install.mjs --harness antigravity
+agy plugin validate ~/.gemini/config/plugins/pstack --strict
+```
+
+Useful options:
+
+```sh
+node packages/pstack/install.mjs --harness antigravity --config-dir /path/to/gemini/config
+node packages/pstack/install.mjs --harness antigravity --force
+node packages/pstack/antigravity.mjs --out dist/antigravity/pstack
+```
+
+The installer writes only its managed plugin directory:
+
+```text
+~/.gemini/config/plugins/pstack/
+├── plugin.json                     # native Antigravity manifest (no Agent Plugins $schema)
+├── assets/logo.png                 # plugin logo
+├── skills/<pstack-skill>/...       # 60 official pstack skills, full directories
+├── agents/poteto-agent.md          # Cursor model/is_background removed
+├── agents/comment-sicko.md         # read-only review instruction
+└── pstack/
+    ├── antigravity-tools.md        # Cursor-to-Antigravity mapping
+    ├── FEATURE-MATRIX.md
+    ├── LICENSE
+    ├── manifest.json               # source commit, version, file hashes
+    └── upstream/                   # README, plugin.json, docs
+```
+
+- `cursor-team-kit`'s `deslop` is not bundled so it does not shadow a global `~/.agents/skills/deslop` installation.
+- Optional per-role model choices live at `~/.gemini/config/pstack-models.md`, outside the managed plugin directory so reinstalls preserve them.
+- Start a new Antigravity session after installing so the plugin is discovered.
 
 ### OpenCode
 

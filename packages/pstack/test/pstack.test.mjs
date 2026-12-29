@@ -6,6 +6,7 @@ import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { DEFAULT_SOURCE, generateOpenCode, sha256, splitFrontmatter } from "../generate.mjs"
+import { generateAntigravity, installAntigravity } from "../antigravity.mjs"
 import { installOpenCode } from "../install.mjs"
 import { applyModels } from "../apply-models.mjs"
 import { buildDefaults, validateModelsConfig } from "../models.mjs"
@@ -705,6 +706,166 @@ exit 1
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /codex: not installed \(pstack@cursor-plugins is not installed\)/)
     assert.match(result.stderr, /warning: another enabled pstack plugin exists in Codex: pstack@pstack 1\.2\.1/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("generates a native Antigravity plugin from official pstack", () => {
+  const root = tempDir("pstack-agy-generate-")
+  try {
+    const configDir = path.join(root, ".gemini/config")
+    const pluginDir = path.join(configDir, "plugins/pstack")
+    const out1 = path.join(root, "out1")
+    const out2 = path.join(root, "out2")
+    const result1 = generateAntigravity({ configDir, pluginDir, outDir: out1 })
+    const result2 = generateAntigravity({ configDir, pluginDir, outDir: out2 })
+
+    assert.equal(result1.counts.skills, 60)
+    assert.equal(result1.counts.agents, 2)
+    assert.equal(result1.manifest.adapter, "antigravity")
+    assert.equal(result1.manifest.source.commit, lock.commit)
+    assert.equal(result1.manifest.source.version, lock.version)
+    assert.deepEqual(result1.manifest.files, result2.manifest.files)
+
+    const pluginJson = JSON.parse(fs.readFileSync(path.join(out1, "plugin.json"), "utf8"))
+    assert.equal(pluginJson.name, "pstack")
+    assert.equal(pluginJson.$schema, undefined)
+    assert.equal(pluginJson.logo, "assets/logo.png")
+    assert.ok(fs.existsSync(path.join(out1, "assets/logo.png")))
+    assert.ok(!fs.existsSync(path.join(out1, "skills/deslop")))
+
+    const sourceSkills = fs
+      .readdirSync(path.join(DEFAULT_SOURCE, "skills"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    const installedSkills = fs
+      .readdirSync(path.join(out1, "skills"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    assert.deepEqual(installedSkills, sourceSkills)
+
+    const adapterPath = path.join(pluginDir, "pstack/antigravity-tools.md")
+    for (const id of sourceSkills) {
+      const sourceDir = path.join(DEFAULT_SOURCE, "skills", id)
+      const installedDir = path.join(out1, "skills", id)
+      assert.deepEqual(listFiles(installedDir), listFiles(sourceDir), `file list mismatch for ${id}`)
+      const generated = fs.readFileSync(path.join(installedDir, "SKILL.md"), "utf8")
+      const original = fs.readFileSync(path.join(sourceDir, "SKILL.md"), "utf8")
+      assert.equal(splitFrontmatter(generated, id).raw, splitFrontmatter(original, id).raw)
+      assert.match(generated, /Antigravity adapter: read/)
+      assert.ok(generated.includes(adapterPath))
+    }
+
+    const executable = path.join(out1, "skills/show-me-your-work/scripts/log.sh")
+    assert.ok(fs.statSync(executable).mode & 0o111, "executable bit was not preserved")
+
+    const adapter = fs.readFileSync(path.join(out1, "pstack/antigravity-tools.md"), "utf8")
+    for (const token of [
+      "invoke_subagent",
+      "ask_question",
+      "update_steps",
+      "send_message",
+      'environment: "cloud"',
+      "Skipped in Antigravity:",
+      "pstack-models.mdc",
+      "pstack-models.md",
+      "Bugbot",
+      "Automations",
+    ]) {
+      assert.ok(adapter.includes(token), `Antigravity adapter mapping missing ${token}`)
+    }
+    assert.ok(!adapter.includes("{{"), "adapter template placeholders remain")
+
+    const setupSkill = fs.readFileSync(path.join(out1, "skills/setup-pstack/SKILL.md"), "utf8")
+    assert.ok(setupSkill.includes(path.join(configDir, "pstack-models.md")))
+    assert.ok(!setupSkill.includes("{{"), "setup-pstack template placeholders remain")
+
+    const potetoAgent = fs.readFileSync(path.join(out1, "agents/poteto-agent.md"), "utf8")
+    assert.doesNotMatch(splitFrontmatter(potetoAgent, "poteto-agent").yaml, /^(model|is_background):/m)
+    assert.ok(potetoAgent.includes(path.join(pluginDir, "skills/poteto-mode/SKILL.md")))
+    assert.ok(!potetoAgent.includes("~/.cursor/plugins/"))
+
+    const sickoAgent = fs.readFileSync(path.join(out1, "agents/comment-sicko.md"), "utf8")
+    assert.doesNotMatch(splitFrontmatter(sickoAgent, "comment-sicko").yaml, /^(model|is_background|permissions):/m)
+    assert.match(sickoAgent, /read-only in Antigravity/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("installs Antigravity plugin idempotently with conflict checks and preserves user models file", () => {
+  const root = tempDir("pstack-agy-install-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".gemini/config")
+    const pluginDir = path.join(configDir, "plugins/pstack")
+    const modelsFile = path.join(configDir, "pstack-models.md")
+    writeTree(configDir, { "pstack-models.md": "bug-fix: pro\n" })
+
+    const dry = installAntigravity({ configDir, homeDir, dryRun: true })
+    assert.equal(dry.dryRun, true)
+    assert.ok(!fs.existsSync(pluginDir), "dry-run should not create plugin directory")
+
+    const first = installAntigravity({ configDir, homeDir })
+    assert.equal(first.counts.skills, 60)
+    assert.equal(first.counts.agents, 2)
+    assert.equal(fs.readFileSync(modelsFile, "utf8"), "bug-fix: pro\n")
+
+    const second = installAntigravity({ configDir, homeDir })
+    assert.equal(second.added, 0)
+    assert.equal(second.updated, 0)
+    assert.equal(second.removed, 0)
+
+    const agentPath = path.join(pluginDir, "agents/poteto-agent.md")
+    fs.appendFileSync(agentPath, "\nlocal edit\n")
+    assert.throws(
+      () => installAntigravity({ configDir, homeDir }),
+      /agents\/poteto-agent\.md: managed file was modified locally/,
+    )
+
+    writeTree(path.join(homeDir, ".agents/skills"), { "why/SKILL.md": "duplicate\n" })
+    assert.throws(
+      () => installAntigravity({ configDir, homeDir }),
+      /possible double installation/,
+    )
+    fs.rmSync(path.join(homeDir, ".agents"), { recursive: true, force: true })
+
+    // Existing ~/.claude/skills copies should not block Antigravity installs.
+    writeTree(path.join(homeDir, ".claude/skills"), { "why/SKILL.md": "claude copy\n" })
+    installAntigravity({ configDir, homeDir, force: true })
+    assert.ok(!fs.readFileSync(agentPath, "utf8").includes("local edit"))
+    assert.equal(fs.readFileSync(modelsFile, "utf8"), "bug-fix: pro\n")
+
+    const manifestPath = path.join(pluginDir, "pstack/manifest.json")
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
+    const obsoleteRel = "skills/why/obsolete.txt"
+    const obsoleteContent = "old file\n"
+    writeTree(pluginDir, { [obsoleteRel]: obsoleteContent })
+    manifest.files[obsoleteRel] = sha256(obsoleteContent)
+    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+    const cleaned = installAntigravity({ configDir, homeDir })
+    assert.equal(cleaned.removed, 1)
+    assert.ok(!fs.existsSync(path.join(pluginDir, obsoleteRel)))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("install.mjs supports --harness antigravity CLI", () => {
+  const root = tempDir("pstack-agy-cli-")
+  try {
+    const configDir = path.join(root, ".gemini/config")
+    const cli = spawnSync(
+      process.execPath,
+      [path.join(PACKAGE_DIR, "install.mjs"), "--harness", "antigravity", "--config-dir", configDir],
+      { encoding: "utf8", env: { ...process.env, HOME: root } },
+    )
+    assert.equal(cli.status, 0, cli.stderr)
+    assert.match(cli.stdout, /Installed pstack .* for Antigravity/)
+    assert.ok(fs.existsSync(path.join(configDir, "plugins/pstack/plugin.json")))
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

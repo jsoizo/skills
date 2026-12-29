@@ -4,6 +4,10 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import {
+  defaultAntigravityConfigDir,
+  installAntigravity,
+} from "./antigravity.mjs"
+import {
   ADAPTER_VERSION,
   DEFAULT_SOURCE,
   INTENTIONAL_OVERRIDE_SKILLS,
@@ -217,7 +221,7 @@ export function installOpenCode({
 }
 
 function parseArgs(argv) {
-  const args = { harness: "opencode", configDir: defaultConfigDir(), force: false, dryRun: false }
+  const args = { harness: "opencode", configDir: undefined, force: false, dryRun: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === "--harness") args.harness = argv[++index]
@@ -227,6 +231,9 @@ function parseArgs(argv) {
     else if (arg === "--help" || arg === "-h") args.help = true
     else throw new Error(`Unknown argument: ${arg}`)
   }
+  if (!args.configDir) {
+    args.configDir = args.harness === "antigravity" ? defaultAntigravityConfigDir() : defaultConfigDir()
+  }
   return args
 }
 
@@ -234,13 +241,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
     console.log(
-      "Usage: node install.mjs [--harness opencode] [--config-dir ~/.config/opencode] [--dry-run] [--force]",
+      "Usage: node install.mjs [--harness opencode|antigravity] [--config-dir <dir>] [--dry-run] [--force]",
     )
+    process.exit(0)
+  }
+  if (args.harness === "antigravity") {
+    try {
+      const result = installAntigravity(args)
+      const action = result.dryRun ? "Would install" : "Installed"
+      console.log(
+        `${action} pstack ${result.sourceVersion} for Antigravity in ${result.pluginDir}: ${result.counts.skills} skills, ${result.counts.agents} agents (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
+      )
+      for (const warning of result.warnings) console.warn(`Warning: ${warning}`)
+    } catch (error) {
+      console.error(error.message)
+      process.exit(1)
+    }
     process.exit(0)
   }
   if (args.harness !== "opencode") {
     console.error(
-      `Harness '${args.harness}' uses the official pstack plugin, not this OpenCode installer. See packages/pstack/README.md.`,
+      `Harness '${args.harness}' uses the official pstack plugin, not this installer. See packages/pstack/README.md.`,
     )
     process.exit(2)
   }

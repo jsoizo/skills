@@ -26,11 +26,11 @@ function toPosix(value) {
   return value.split(path.sep).join("/")
 }
 
-function readLock() {
+export function readLock() {
   return JSON.parse(fs.readFileSync(path.join(PACKAGE_DIR, "upstream.json"), "utf8"))
 }
 
-function walkFiles(root, prefix = "") {
+export function walkFiles(root, prefix = "") {
   const result = []
   const entries = fs.readdirSync(path.join(root, prefix), { withFileTypes: true })
   entries.sort((a, b) => a.name.localeCompare(b.name))
@@ -68,13 +68,13 @@ function parseScalar(value) {
   return trimmed
 }
 
-function getField(yaml, key) {
+export function getField(yaml, key) {
   const line = yaml.split(/\r?\n/).find((entry) => entry.startsWith(`${key}:`))
   if (!line) return undefined
   return parseScalar(line.slice(key.length + 1))
 }
 
-function removeFields(yaml, keys) {
+export function removeFields(yaml, keys) {
   const remove = new Set(keys)
   return yaml
     .split(/\r?\n/)
@@ -85,7 +85,7 @@ function removeFields(yaml, keys) {
     .join("\n")
 }
 
-function insertAfterFrontmatter(text, block, label) {
+export function insertAfterFrontmatter(text, block, label) {
   const parts = splitFrontmatter(text, label)
   return `${parts.raw}\n${block}\n\n${parts.body}`
 }
@@ -95,7 +95,7 @@ function adapterBlock(adapterPath, extra = "") {
   return `> OpenCode adapter: read \`${adapterPath}\` before following any Cursor-specific tool, subagent, slash-command, model, or path instruction.${suffix}`
 }
 
-function adaptExternalLinks(text) {
+export function adaptExternalLinks(text) {
   return text
     .replaceAll("](../../README.md)", "](../../pstack/upstream/README.md)")
     .replaceAll("](../../docs/", "](../../pstack/upstream/docs/")
