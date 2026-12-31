@@ -64,6 +64,15 @@ Approved term choices, each scoped to one sense:
 | Sense | Use | Avoid |
 | --- | --- | --- |
 | `version` of software, a library, a language, or an API | `バージョン` (`Kotlinのバージョンがずれる`, `detektのバージョンを上げる`) | `版` (`Kotlinの版`, `同じ版にする`) |
+| Kotlin coroutines: the set of elements a coroutine carries (`CoroutineContext`) | `coroutine context` (`coroutine contextに鍵を入れる`) | `コルーチンの文脈`, `コルーチンコンテキスト`, `coroutine コンテキスト`, bare `文脈` |
+| Kotlin coroutines: one entry of a coroutine context (`CoroutineContext.Element`) | `coroutine contextの要素`, or `` `CoroutineContext.Element` `` at first use | `独自の要素` with no referent |
+| Kotlin language feature `context(...)` (KEEP-367) | `context parameters` (`context parametersで渡す`) | `コンテキストパラメータ`, `文脈引数` |
+| Kotlin language feature that preceded context parameters | `context receivers` | `コンテキストレシーバー` |
+| Reactor: the key-value store a subscriber carries (`reactor.util.context.Context`) | `Reactor Context`, or `` `ReactorContext` `` for the coroutine element | `Reactorの文脈`, `リアクターコンテキスト` |
+| Kotlin coroutines: a function marked `suspend` | `suspend関数` | `中断関数`, `サスペンド関数` |
+| Spring Security: the holder of the authenticated user (`SecurityContext`) | `` `SecurityContext` `` | `セキュリティコンテキスト`, `セキュリティの文脈` |
+
+Keep a framework- or language-specific term in English when its official documentation is in English and a katakana or translated form would not lead a reader to that documentation. A katakana form that Japanese engineers already use and search for stays in katakana, such as `セッション`, `トランザクション`, and `キャッシュ`. Do not mix the two halves of one term (`coroutine コンテキスト`). Do not replace an English term with a generic Japanese word such as `文脈` that also has an everyday sense.
 
 `版` still fits editions of printed works, such as `第2版`.
 
