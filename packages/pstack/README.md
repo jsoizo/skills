@@ -60,9 +60,8 @@ by each pstack skill. Re-run the installer to update. It tracks installed
 files in `pstack/manifest.json` and checks for file conflicts and duplicate
 skills in `~/.agents/skills`.
 
-When switching from a pstack plugin, disable its entry in Codex's
-`config.toml` (for example `[plugins."pstack@jsoizo-skills"]`) to avoid duplicate
-skills. The legacy marketplace entry is still available for rollback.
+If you already have a pstack plugin installed in Codex, uninstall it to avoid
+duplicate skills.
 Open a new Codex session and invoke `$poteto-mode`, `$how`, or `$setup-pstack`.
 
 `$setup-pstack` writes the optional `pstack-models.md` in the Codex home.
