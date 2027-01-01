@@ -7,7 +7,8 @@ import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { DEFAULT_SOURCE, generateOpenCode, sha256, splitFrontmatter } from "../generate.mjs"
 import { generateAntigravity, installAntigravity } from "../antigravity.mjs"
-import { installOpenCode } from "../install.mjs"
+import { generateCopilot } from "../copilot.mjs"
+import { installCopilot, installOpenCode } from "../install.mjs"
 import { applyModels } from "../apply-models.mjs"
 import { buildDefaults, validateModelsConfig } from "../models.mjs"
 
@@ -40,6 +41,98 @@ function listFiles(root) {
   visit()
   return result.sort()
 }
+
+test("generates Copilot skills and agents from the pinned source", () => {
+  const root = tempDir("pstack-copilot-generate-")
+  try {
+    const configDir = path.join(root, "copilot")
+    const outDir = path.join(root, "out")
+    const result = generateCopilot({ configDir, outDir })
+    const sourceSkills = fs.readdirSync(path.join(DEFAULT_SOURCE, "skills")).sort()
+    assert.deepEqual(fs.readdirSync(path.join(outDir, "skills")).sort(), sourceSkills)
+    assert.equal(result.manifest.source.commit, lock.commit)
+    assert.equal(result.manifest.source.version, lock.version)
+
+    for (const id of sourceSkills) {
+      const source = path.join(DEFAULT_SOURCE, "skills", id)
+      const installed = path.join(outDir, "skills", id)
+      assert.deepEqual(listFiles(installed), listFiles(source))
+      const original = fs.readFileSync(path.join(source, "SKILL.md"), "utf8")
+      const adapted = fs.readFileSync(path.join(installed, "SKILL.md"), "utf8")
+      assert.equal(splitFrontmatter(adapted).raw, splitFrontmatter(original).raw)
+      assert.ok(adapted.includes(path.join(configDir, "pstack/copilot-tools.md")))
+    }
+
+    const setup = fs.readFileSync(path.join(outDir, "skills/setup-pstack/SKILL.md"), "utf8")
+    assert.match(setup, /\/subagents/)
+    const poteto = fs.readFileSync(path.join(outDir, "agents/poteto-agent.md"), "utf8")
+    assert.doesNotMatch(poteto, /^model:|^is_background:/m)
+    assert.doesNotMatch(poteto, /~\/\.cursor\/plugins\//)
+    assert.ok(poteto.includes(path.join(configDir, "skills/poteto-mode/SKILL.md")))
+    assert.match(fs.readFileSync(path.join(outDir, "agents/comment-sicko.md"), "utf8"), /^tools: \[read, search\]$/m)
+    assert.ok(fs.statSync(path.join(outDir, "skills/show-me-your-work/scripts/log.sh")).mode & 0o111)
+    assert.deepEqual(Object.keys(result.manifest.files).sort(), listFiles(outDir).filter((file) => file !== "pstack/manifest.json"))
+    for (const [rel, hash] of Object.entries(result.manifest.files)) {
+      assert.equal(sha256(fs.readFileSync(path.join(outDir, rel))), hash)
+    }
+    assert.throws(() => generateCopilot({ configDir, outDir }), /non-empty directory/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("installs Copilot idempotently and protects unrelated and modified files", () => {
+  const root = tempDir("pstack-copilot-install-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".copilot")
+    writeTree(configDir, { "skills/custom/SKILL.md": "custom skill\n", "config.json": "{}\n" })
+    const dryRun = installCopilot({ configDir, homeDir, dryRun: true })
+    assert.ok(dryRun.added > 0)
+    assert.ok(!fs.existsSync(path.join(configDir, "pstack/manifest.json")))
+    installCopilot({ configDir, homeDir })
+    assert.equal(fs.readFileSync(path.join(configDir, "skills/custom/SKILL.md"), "utf8"), "custom skill\n")
+    assert.equal(fs.readFileSync(path.join(configDir, "config.json"), "utf8"), "{}\n")
+    const second = installCopilot({ configDir, homeDir })
+    assert.equal(second.added, 0)
+    assert.equal(second.updated, 0)
+    assert.equal(second.removed, 0)
+    fs.writeFileSync(path.join(configDir, "skills/how/SKILL.md"), "local change\n")
+    assert.throws(() => installCopilot({ configDir, homeDir }), /skills\/how\/SKILL\.md: managed file was modified locally/)
+    assert.equal(fs.readFileSync(path.join(configDir, "skills/how/SKILL.md"), "utf8"), "local change\n")
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("rejects duplicate Copilot skills from the shared personal skill directory", () => {
+  const root = tempDir("pstack-copilot-conflict-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".copilot")
+    writeTree(path.join(homeDir, ".agents/skills/how"), { "SKILL.md": "existing\n" })
+    assert.throws(() => installCopilot({ configDir, homeDir }), /another global skill source already defines this skill ID/)
+    assert.ok(!fs.existsSync(path.join(configDir, "pstack/manifest.json")))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("refuses to install Copilot files through symlinks even with force", () => {
+  const root = tempDir("pstack-copilot-symlink-")
+  try {
+    const homeDir = path.join(root, "home")
+    const configDir = path.join(homeDir, ".copilot")
+    const outside = path.join(root, "outside")
+    fs.mkdirSync(path.join(configDir, "skills"), { recursive: true })
+    fs.mkdirSync(outside)
+    fs.symlinkSync(outside, path.join(configDir, "skills/how"))
+    assert.throws(() => installCopilot({ configDir, homeDir, force: true }), /Refusing to install through a symlink/)
+    assert.deepEqual(fs.readdirSync(outside), [])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
 
 test("generates the complete OpenCode tree from official pstack", () => {
   const root = tempDir("pstack-generate-")

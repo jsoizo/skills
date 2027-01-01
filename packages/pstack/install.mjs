@@ -7,6 +7,7 @@ import {
   defaultAntigravityConfigDir,
   installAntigravity,
 } from "./antigravity.mjs"
+import { COPILOT_ADAPTER_VERSION, defaultCopilotConfigDir, generateCopilot } from "./copilot.mjs"
 import {
   ADAPTER_VERSION,
   DEFAULT_SOURCE,
@@ -38,8 +39,22 @@ function resolveInside(root, rel) {
   return path.resolve(root, ...rel.split("/"))
 }
 
-function isValidManifest(manifest) {
-  if (manifest?.schema !== 1 || manifest?.adapter !== "opencode") return false
+function containsSymlink(root, rel) {
+  let current = root
+  for (const part of rel.split("/")) {
+    current = path.join(current, part)
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) return true
+    } catch (error) {
+      if (error.code === "ENOENT") return false
+      throw error
+    }
+  }
+  return false
+}
+
+function isValidManifest(manifest, adapter) {
+  if (manifest?.schema !== 1 || manifest?.adapter !== adapter) return false
   if (!manifest.files || typeof manifest.files !== "object" || Array.isArray(manifest.files)) return false
   for (const [rel, hash] of Object.entries(manifest.files)) {
     if (!isSafeRelativePath(rel)) return false
@@ -48,12 +63,12 @@ function isValidManifest(manifest) {
   return true
 }
 
-function readOldManifest(configDir) {
+function readOldManifest(configDir, adapter) {
   const manifestPath = path.join(configDir, MANIFEST_REL)
   if (!fs.existsSync(manifestPath)) return { manifest: undefined, invalid: false }
   try {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
-    if (!isValidManifest(manifest)) {
+    if (!isValidManifest(manifest, adapter)) {
       return { manifest: undefined, invalid: true }
     }
     return { manifest, invalid: false }
@@ -62,23 +77,24 @@ function readOldManifest(configDir) {
   }
 }
 
-export function installOpenCode({
-  configDir = defaultConfigDir(),
+function installManaged({
+  adapter,
+  configDir,
   sourceDir = DEFAULT_SOURCE,
   homeDir = os.homedir(),
   force = false,
   dryRun = false,
-} = {}) {
+}) {
   const resolvedConfig = path.resolve(configDir)
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "pstack-opencode-"))
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), `pstack-${adapter}-`))
   try {
-    const generated = generateOpenCode({
+    const generated = (adapter === "copilot" ? generateCopilot : generateOpenCode)({
       sourceDir,
       outDir: staging,
       configDir: resolvedConfig,
     })
     const newManifest = generated.manifest
-    const oldState = readOldManifest(resolvedConfig)
+    const oldState = readOldManifest(resolvedConfig, adapter)
     const oldManifest = oldState.manifest
     const oldFiles = oldManifest?.files ?? {}
     const newFiles = newManifest.files
@@ -88,7 +104,7 @@ export function installOpenCode({
     if (oldState.invalid) {
       conflicts.push({
         path: MANIFEST_REL,
-        reason: "existing manifest is not a valid pstack OpenCode manifest",
+        reason: `existing manifest is not a valid pstack ${adapter === "copilot" ? "Copilot" : "OpenCode"} manifest`,
       })
     }
 
@@ -98,6 +114,9 @@ export function installOpenCode({
       if (!target) {
         conflicts.push({ path: rel, reason: "generated file path escapes the config directory" })
         continue
+      }
+      if (adapter === "copilot" && containsSymlink(resolvedConfig, rel)) {
+        throw new Error(`Refusing to install through a symlink: ${target}`)
       }
       if (!fs.existsSync(target)) continue
       if (rel === MANIFEST_REL) {
@@ -115,7 +134,7 @@ export function installOpenCode({
     }
 
     const agentsDir = path.join(resolvedConfig, "agents")
-    if (fs.existsSync(agentsDir)) {
+    if (adapter === "opencode" && fs.existsSync(agentsDir)) {
       for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
         if (!entry.isFile() || !/^pstack-role-.*\.md$/.test(entry.name)) continue
         const rel = `agents/${entry.name}`
@@ -128,22 +147,20 @@ export function installOpenCode({
       .map((rel) => rel.match(/^skills\/([^/]+)\/SKILL\.md$/)?.[1])
       .filter(Boolean)
       .sort()
-    const otherSkillRoots = [
-      { label: path.join(homeDir, ".claude", "skills"), root: path.join(homeDir, ".claude", "skills") },
-      { label: path.join(homeDir, ".agents", "skills"), root: path.join(homeDir, ".agents", "skills") },
-    ]
+    const roots = [path.join(homeDir, ".agents", "skills")]
+    if (adapter === "opencode") roots.unshift(path.join(homeDir, ".claude", "skills"))
     for (const id of skillIds) {
-      for (const other of otherSkillRoots) {
-        const otherPath = path.join(other.root, id)
+      for (const root of roots) {
+        const otherPath = path.join(root, id)
         if (fs.existsSync(otherPath)) {
-          if (INTENTIONAL_OVERRIDE_SKILLS.has(id)) {
+          if (adapter === "opencode" && INTENTIONAL_OVERRIDE_SKILLS.has(id)) {
             warnings.push(
               `Using official ${id} in ${path.join(resolvedConfig, "skills", id)}, which overrides existing ${otherPath} in OpenCode.`,
             )
             continue
           }
           conflicts.push({
-            path: toPosix(path.join(other.label, id)),
+            path: toPosix(otherPath),
             reason: "another global skill source already defines this skill ID (possible double installation)",
           })
         }
@@ -157,6 +174,9 @@ export function installOpenCode({
     for (const rel of obsolete) {
       const target = resolveInside(resolvedConfig, rel)
       if (!target) continue
+      if (adapter === "copilot" && containsSymlink(resolvedConfig, rel)) {
+        throw new Error(`Refusing to remove through a symlink: ${target}`)
+      }
       if (!fs.existsSync(target)) continue
       if (hashFile(target) === oldFiles[rel]) {
         removableObsolete.push(rel)
@@ -177,7 +197,7 @@ export function installOpenCode({
     const summary = {
       configDir: resolvedConfig,
       counts: generated.counts,
-      adapterVersion: ADAPTER_VERSION,
+      adapterVersion: adapter === "copilot" ? COPILOT_ADAPTER_VERSION : ADAPTER_VERSION,
       sourceVersion: newManifest.source.version,
       sourceCommit: newManifest.source.commit,
       added: 0,
@@ -220,6 +240,14 @@ export function installOpenCode({
   }
 }
 
+export function installOpenCode(options = {}) {
+  return installManaged({ ...options, adapter: "opencode", configDir: options.configDir ?? defaultConfigDir() })
+}
+
+export function installCopilot(options = {}) {
+  return installManaged({ ...options, adapter: "copilot", configDir: options.configDir ?? defaultCopilotConfigDir() })
+}
+
 function parseArgs(argv) {
   const args = { harness: "opencode", configDir: undefined, force: false, dryRun: false }
   for (let index = 0; index < argv.length; index += 1) {
@@ -232,7 +260,9 @@ function parseArgs(argv) {
     else throw new Error(`Unknown argument: ${arg}`)
   }
   if (!args.configDir) {
-    args.configDir = args.harness === "antigravity" ? defaultAntigravityConfigDir() : defaultConfigDir()
+    args.configDir = args.harness === "antigravity"
+      ? defaultAntigravityConfigDir()
+      : args.harness === "copilot" ? defaultCopilotConfigDir() : defaultConfigDir()
   }
   return args
 }
@@ -241,7 +271,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
     console.log(
-      "Usage: node install.mjs [--harness opencode|antigravity] [--config-dir <dir>] [--dry-run] [--force]",
+      "Usage: node install.mjs [--harness opencode|antigravity|copilot] [--config-dir <dir>] [--dry-run] [--force]",
     )
     process.exit(0)
   }
@@ -259,17 +289,19 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     process.exit(0)
   }
-  if (args.harness !== "opencode") {
+  if (args.harness !== "opencode" && args.harness !== "copilot") {
     console.error(
       `Harness '${args.harness}' uses the official pstack plugin, not this installer. See packages/pstack/README.md.`,
     )
     process.exit(2)
   }
   try {
-    const result = installOpenCode(args)
+    const result = args.harness === "copilot" ? installCopilot(args) : installOpenCode(args)
     const action = result.dryRun ? "Would install" : "Installed"
+    const counts = `${result.counts.skills} skills, ${result.counts.agents} agents` +
+      (args.harness === "opencode" ? `, ${result.counts.commands} commands` : "")
     console.log(
-      `${action} pstack ${result.sourceVersion} for OpenCode in ${result.configDir}: ${result.counts.skills} skills, ${result.counts.agents} agents, ${result.counts.commands} commands (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
+      `${action} pstack ${result.sourceVersion} for ${args.harness === "copilot" ? "Copilot CLI" : "OpenCode"} in ${result.configDir}: ${counts} (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
     )
     for (const warning of result.warnings) console.warn(`Warning: ${warning}`)
   } catch (error) {

@@ -5,6 +5,7 @@ This package makes the official [pstack](https://github.com/cursor/plugins/tree/
 The official pstack source is vendored under `vendor/pstack` as a git subtree, pinned by
 `packages/pstack/upstream.json`. Cursor and Claude Code use the official plugin. Codex installs the
 vendored tree from this repository's local marketplace. OpenCode uses the generated adapter in this package.
+Copilot CLI uses a generated adapter installed into its personal configuration directory.
 The official
 `cursor-team-kit` `deslop` skill (also from `cursor/plugins` at the same pinned commit) is vendored under
 `packages/pstack/vendor/cursor-team-kit/` so `/deslop` resolves to the official skill.
@@ -18,6 +19,32 @@ The official
 | Codex | `pstack@jsoizo-skills` from this repository's local marketplace. |
 | OpenCode | Generated adapter from `vendor/pstack` (skills, subagents, commands, and Cursor-to-OpenCode mapping). |
 | Antigravity | Generated native plugin from `vendor/pstack` (`plugin.json`, skills, subagents, and Cursor-to-Antigravity mapping). |
+| Copilot CLI | Generated skills and agents from `vendor/pstack`, with Cursor-to-Copilot mapping. |
+
+### Copilot CLI
+
+Install the adapted skills and agents into `~/.copilot` (or `$COPILOT_HOME`):
+
+```sh
+node packages/pstack/install.mjs --harness copilot --dry-run
+node packages/pstack/install.mjs --harness copilot
+```
+
+Start a new Copilot CLI session, then invoke `/poteto-mode`, `/how`, `/why`,
+or another pstack skill. Re-run the installer after updating the vendored
+source. It refuses to overwrite unmanaged or locally modified files and checks
+`~/.agents/skills` for duplicate skill names. `--config-dir <dir>` selects
+another Copilot home; `--force` permits overwriting conflicts.
+The installer never writes through symlinks inside the Copilot home, even with
+`--force`.
+
+The adapter installs pstack's skills and its `poteto-agent` and read-only
+`comment-sicko` agents without replacing the existing `deslop` skill.
+`/setup-pstack` points to Copilot's `/model` and `/subagents` controls rather
+than configuring Cursor model names. Cursor cloud agents, Automations, and
+other Cursor-only features are unavailable; model panels and transcript-based
+skills may have reduced coverage. See `~/.copilot/pstack/copilot-tools.md`
+for the mapping and limitations.
 
 ### Codex
 

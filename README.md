@@ -25,7 +25,7 @@ skills/
 
 ## Other packages
 
-- [pstack](packages/pstack/README.md): local marketplace for Codex, an adapter for OpenCode, and
+- [pstack](packages/pstack/README.md): local marketplace for Codex, adapters for OpenCode, Antigravity, and Copilot CLI, and
   checks for official plugin installs. The upstream pstack tree is vendored under `vendor/pstack`.
 
 ## Installation
