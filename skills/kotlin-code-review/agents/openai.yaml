@@ -1,0 +1,3 @@
+interface:
+  display_name: "Kotlin Code Review"
+  short_description: "Review Kotlin changes for design: pure core, types, failures, boundaries"
