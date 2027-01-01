@@ -197,6 +197,27 @@ In OpenCode:
   the adapter reports the reduced coverage instead of pretending they differ. See
   `adapters/FEATURE-MATRIX.md` for the full capability matrix.
 
+## Update installed adapters on pull
+
+After the initial installation, enable this repository's hooks once per clone:
+
+```sh
+git config --local core.hooksPath packages/pstack/hooks
+```
+
+If the clone already uses Git hooks, add `node packages/pstack/sync-installed.mjs`
+to its `post-merge` and rebase `post-rewrite` hooks. The hooks check for an
+installed manifest in each adapter's standard configuration directory, including
+supported home overrides such as `CODEX_HOME`, and update the installations
+they find. For a custom `--config-dir`, use that adapter's install command
+with the same directory.
+
+The hooks run after a pull updates the checked-out branch. They keep local edits
+when the generated file has not changed and report conflicts when the same file
+changed on both sides. Run `node packages/pstack/sync-installed.mjs` to sync
+on demand or retry after resolving a conflict. Open a new session to pick up
+updated skills. Cursor and Claude Code manage their official plugins separately.
+
 ## Upstream subtree updates
 
 `vendor/pstack` contains only the official `pstack/` directory, imported through a filtered split

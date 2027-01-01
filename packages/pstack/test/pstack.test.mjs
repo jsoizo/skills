@@ -77,6 +77,40 @@ test("installs the adapted Codex skills and keeps local model settings across up
   }
 })
 
+test("automatic sync keeps local edits unless the same generated file changed", () => {
+  const root = tempDir("pstack-sync-")
+  try {
+    const sourceDir = path.join(root, "source")
+    fs.cpSync(DEFAULT_SOURCE, sourceDir, { recursive: true })
+    const skill = "skills/how/SKILL.md"
+    const options = { sourceDir, homeDir: root, preserveLocalChanges: true }
+    const targets = [
+      { configDir: path.join(root, "codex"), relativeSkill: skill, install: installCodex },
+      { configDir: path.join(root, "agy"), relativeSkill: `plugins/pstack/${skill}`, install: installAntigravity },
+    ]
+
+    for (const { configDir, relativeSkill, install } of targets) {
+      install({ ...options, configDir })
+      fs.writeFileSync(path.join(configDir, relativeSkill), "local edit\n")
+    }
+    fs.appendFileSync(path.join(sourceDir, "skills/poteto-help/SKILL.md"), "\nUpdated upstream.\n")
+
+    for (const { configDir, relativeSkill, install } of targets) {
+      assert.ok(install({ ...options, configDir }).updated > 0)
+      assert.equal(fs.readFileSync(path.join(configDir, relativeSkill), "utf8"), "local edit\n")
+      assert.equal(install({ ...options, configDir }).updated, 0)
+    }
+
+    fs.appendFileSync(path.join(sourceDir, skill), "\nOverlapping upstream edit.\n")
+    for (const { configDir, relativeSkill, install } of targets) {
+      assert.throws(() => install({ ...options, configDir }), /managed file was modified locally/)
+      assert.equal(fs.readFileSync(path.join(configDir, relativeSkill), "utf8"), "local edit\n")
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("generates Copilot skills and agents from the pinned source", () => {
   const root = tempDir("pstack-copilot-generate-")
   try {

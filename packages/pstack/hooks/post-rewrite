@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$1" = rebase ] || exit 0
+cat >/dev/null
+exec node "$(dirname "$0")/../sync-installed.mjs"

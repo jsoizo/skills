@@ -296,6 +296,7 @@ export function installAntigravity({
   homeDir = os.homedir(),
   force = false,
   dryRun = false,
+  preserveLocalChanges = false,
 } = {}) {
   const resolvedConfig = path.resolve(configDir)
   const resolvedPlugin = path.resolve(pluginDir || defaultAntigravityPluginDir(resolvedConfig))
@@ -315,6 +316,7 @@ export function installAntigravity({
 
     const conflicts = []
     const warnings = []
+    const preserved = new Set()
     if (oldState.invalid) {
       conflicts.push({
         path: MANIFEST_REL,
@@ -337,7 +339,12 @@ export function installAntigravity({
         continue
       }
       const oldHash = oldFiles[rel]
-      if (oldHash && hashFile(target) === oldHash) continue
+      const currentHash = oldHash && hashFile(target)
+      if (oldHash && (currentHash === oldHash || (preserveLocalChanges && currentHash === newFiles[rel]))) continue
+      if (preserveLocalChanges && oldHash === newFiles[rel]) {
+        preserved.add(rel)
+        continue
+      }
       conflicts.push({
         path: rel,
         reason: oldHash ? "managed file was modified locally" : "unmanaged existing file",
@@ -398,16 +405,25 @@ export function installAntigravity({
       warnings,
       dryRun,
     }
+    const changed = new Set()
     for (const rel of planned) {
+      if (preserved.has(rel)) continue
       const sourceFile = path.join(staging, rel)
       const target = resolveInside(resolvedPlugin, rel)
       if (!target) continue
-      if (!fs.existsSync(target)) summary.added += 1
-      else if (hashFile(target) !== hashFile(sourceFile)) summary.updated += 1
+      if (!fs.existsSync(target)) {
+        summary.added += 1
+        changed.add(rel)
+      } else if (hashFile(target) !== hashFile(sourceFile)
+        || (preserveLocalChanges && (fs.statSync(target).mode & 0o777) !== (fs.statSync(sourceFile).mode & 0o777))) {
+        summary.updated += 1
+        changed.add(rel)
+      }
     }
     if (dryRun) return summary
 
     for (const rel of Object.keys(newFiles).sort()) {
+      if (preserveLocalChanges && !changed.has(rel)) continue
       const sourceFile = path.join(staging, rel)
       const target = resolveInside(resolvedPlugin, rel)
       if (!target) throw new Error(`Refusing to write unsafe path: ${rel}`)
@@ -420,11 +436,13 @@ export function installAntigravity({
       const target = resolveInside(resolvedPlugin, rel)
       if (target) fs.rmSync(target, { force: true })
     }
-    const manifestSource = path.join(staging, MANIFEST_REL)
-    const manifestTarget = path.join(resolvedPlugin, MANIFEST_REL)
-    fs.mkdirSync(path.dirname(manifestTarget), { recursive: true })
-    fs.copyFileSync(manifestSource, manifestTarget)
-    fs.chmodSync(manifestTarget, 0o644)
+    if (!preserveLocalChanges || changed.has(MANIFEST_REL)) {
+      const manifestSource = path.join(staging, MANIFEST_REL)
+      const manifestTarget = path.join(resolvedPlugin, MANIFEST_REL)
+      fs.mkdirSync(path.dirname(manifestTarget), { recursive: true })
+      fs.copyFileSync(manifestSource, manifestTarget)
+      fs.chmodSync(manifestTarget, 0o644)
+    }
 
     return summary
   } finally {
