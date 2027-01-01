@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 import { DEFAULT_SOURCE, generateOpenCode, sha256, splitFrontmatter } from "../generate.mjs"
 import { generateAntigravity, installAntigravity } from "../antigravity.mjs"
 import { generateCopilot } from "../copilot.mjs"
-import { installCopilot, installOpenCode } from "../install.mjs"
+import { installCodex, installCopilot, installOpenCode } from "../install.mjs"
 import { applyModels } from "../apply-models.mjs"
 import { buildDefaults, validateModelsConfig } from "../models.mjs"
 
@@ -41,6 +41,41 @@ function listFiles(root) {
   visit()
   return result.sort()
 }
+
+test("installs the adapted Codex skills and keeps local model settings across updates", () => {
+  const root = tempDir("pstack-codex-")
+  try {
+    const configDir = path.join(root, "codex home")
+    const options = { configDir, homeDir: root }
+    const models = "# budget: medium (high)\nfeature, refactoring: inherit-parent\n"
+    writeTree(configDir, { "pstack-models.md": models })
+    assert.ok(installCodex({ ...options, dryRun: true }).added > 0)
+    assert.deepEqual(listFiles(configDir), ["pstack-models.md"])
+    const result = installCodex(options)
+    const manifest = JSON.parse(fs.readFileSync(path.join(configDir, "pstack/manifest.json"), "utf8"))
+    const sourceSkills = fs.readdirSync(path.join(DEFAULT_SOURCE, "skills")).sort()
+    assert.deepEqual(fs.readdirSync(path.join(configDir, "skills")).sort(), sourceSkills)
+    assert.equal(result.counts.skills, sourceSkills.length)
+    assert.equal(manifest.adapter, "codex")
+    assert.equal(manifest.source.commit, lock.commit)
+    for (const id of sourceSkills) {
+      const entry = fs.readFileSync(path.join(configDir, "skills", id, "SKILL.md"), "utf8")
+      assert.ok(entry.includes(path.join(configDir, "pstack/codex-tools.md")))
+      assert.doesNotMatch(entry, /pstack-models\.mdc/)
+    }
+    const setup = fs.readFileSync(path.join(configDir, "skills/setup-pstack/SKILL.md"), "utf8")
+    assert.ok(setup.includes(path.join(configDir, "pstack-models.md")))
+    assert.match(fs.readFileSync(path.join(configDir, "agents/comment-sicko.toml"), "utf8"), /^sandbox_mode = "read-only"$/m)
+    assert.ok(fs.statSync(path.join(configDir, "skills/show-me-your-work/scripts/log.sh")).mode & 0o111)
+    const second = installCodex(options)
+    assert.deepEqual([second.added, second.updated, second.removed], [0, 0, 0])
+    assert.equal(fs.readFileSync(path.join(configDir, "pstack-models.md"), "utf8"), models)
+    fs.writeFileSync(path.join(configDir, "skills/how/SKILL.md"), "local change\n")
+    assert.throws(() => installCodex(options), /skills\/how\/SKILL\.md: managed file was modified locally/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
 
 test("generates Copilot skills and agents from the pinned source", () => {
   const root = tempDir("pstack-copilot-generate-")

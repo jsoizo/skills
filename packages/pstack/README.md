@@ -3,9 +3,8 @@
 This package makes the official [pstack](https://github.com/cursor/plugins/tree/main/pstack) available in coding agents.
 
 The official pstack source is vendored under `vendor/pstack` as a git subtree, pinned by
-`packages/pstack/upstream.json`. Cursor and Claude Code use the official plugin. Codex installs the
-vendored tree from this repository's local marketplace. OpenCode uses the generated adapter in this package.
-Copilot CLI uses a generated adapter installed into its personal configuration directory.
+`packages/pstack/upstream.json`. Cursor and Claude Code use the official plugin.
+Codex, OpenCode, Antigravity, and Copilot CLI use the generated adapters in this package.
 The official
 `cursor-team-kit` `deslop` skill (also from `cursor/plugins` at the same pinned commit) is vendored under
 `packages/pstack/vendor/cursor-team-kit/` so `/deslop` resolves to the official skill.
@@ -16,7 +15,7 @@ The official
 | --- | --- |
 | Cursor | Official pstack plugin. Nothing to do here. |
 | Claude Code | Official `cursor/plugins` marketplace plugin (`pstack@cursor-plugins`). |
-| Codex | `pstack@jsoizo-skills` from this repository's local marketplace. |
+| Codex | Generated skills and agents from `vendor/pstack`, with Cursor-to-Codex mapping. |
 | OpenCode | Generated adapter from `vendor/pstack` (skills, subagents, commands, and Cursor-to-OpenCode mapping). |
 | Antigravity | Generated native plugin from `vendor/pstack` (`plugin.json`, skills, subagents, and Cursor-to-Antigravity mapping). |
 | Copilot CLI | Generated skills and agents from `vendor/pstack`, with Cursor-to-Copilot mapping. |
@@ -51,13 +50,25 @@ for the mapping and limitations.
 From the repository root:
 
 ```sh
-codex plugin marketplace add "$PWD"
-codex plugin add pstack@jsoizo-skills
+node packages/pstack/install.mjs --harness codex --dry-run
+node packages/pstack/install.mjs --harness codex
 ```
 
-If `pstack@cursor-plugins` is enabled, set `enabled = false` in its section in
-`~/.codex/config.toml` to avoid duplicate skills. Open a new Codex session after switching.
-After updating `vendor/pstack`, rerun `codex plugin add pstack@jsoizo-skills` to refresh the installed copy.
+The installer writes to `~/.codex` (or `$CODEX_HOME`), with skills in
+`skills/`, custom agents in `agents/`, and `pstack/codex-tools.md` loaded
+by each pstack skill. Re-run the installer to update. It tracks installed
+files in `pstack/manifest.json` and checks for file conflicts and duplicate
+skills in `~/.agents/skills`.
+
+When switching from a pstack plugin, disable its entry in Codex's
+`config.toml` (for example `[plugins."pstack@jsoizo-skills"]`) to avoid duplicate
+skills. The legacy marketplace entry is still available for rollback.
+Open a new Codex session and invoke `$poteto-mode`, `$how`, or `$setup-pstack`.
+
+`$setup-pstack` writes the optional `pstack-models.md` in the Codex home.
+To carry over settings that Codex used from a Cursor `.mdc` file, copy the
+role and `# budget` lines into the new file. Leave out the Cursor frontmatter
+and use model IDs available in Codex. Reinstalls preserve this file.
 
 ### Claude Code
 

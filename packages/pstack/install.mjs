@@ -8,6 +8,7 @@ import {
   installAntigravity,
 } from "./antigravity.mjs"
 import { COPILOT_ADAPTER_VERSION, defaultCopilotConfigDir, generateCopilot } from "./copilot.mjs"
+import { CODEX_ADAPTER_VERSION, defaultCodexConfigDir, generateCodex } from "./codex.mjs"
 import {
   ADAPTER_VERSION,
   DEFAULT_SOURCE,
@@ -18,6 +19,11 @@ import {
 } from "./generate.mjs"
 
 const MANIFEST_REL = "pstack/manifest.json"
+const MANAGED_HARNESSES = new Map([
+  ["opencode", { name: "OpenCode", version: ADAPTER_VERSION, configDir: defaultConfigDir, generate: generateOpenCode }],
+  ["copilot", { name: "Copilot CLI", version: COPILOT_ADAPTER_VERSION, configDir: defaultCopilotConfigDir, generate: generateCopilot }],
+  ["codex", { name: "Codex", version: CODEX_ADAPTER_VERSION, configDir: defaultCodexConfigDir, generate: generateCodex }],
+])
 
 function toPosix(value) {
   return value.split(path.sep).join("/")
@@ -85,10 +91,11 @@ function installManaged({
   force = false,
   dryRun = false,
 }) {
-  const resolvedConfig = path.resolve(configDir)
+  const harness = MANAGED_HARNESSES.get(adapter)
+  const resolvedConfig = path.resolve(configDir ?? harness.configDir())
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), `pstack-${adapter}-`))
   try {
-    const generated = (adapter === "copilot" ? generateCopilot : generateOpenCode)({
+    const generated = harness.generate({
       sourceDir,
       outDir: staging,
       configDir: resolvedConfig,
@@ -104,7 +111,7 @@ function installManaged({
     if (oldState.invalid) {
       conflicts.push({
         path: MANIFEST_REL,
-        reason: `existing manifest is not a valid pstack ${adapter === "copilot" ? "Copilot" : "OpenCode"} manifest`,
+        reason: `existing manifest is not a valid pstack ${harness.name} manifest`,
       })
     }
 
@@ -115,7 +122,7 @@ function installManaged({
         conflicts.push({ path: rel, reason: "generated file path escapes the config directory" })
         continue
       }
-      if (adapter === "copilot" && containsSymlink(resolvedConfig, rel)) {
+      if (adapter !== "opencode" && containsSymlink(resolvedConfig, rel)) {
         throw new Error(`Refusing to install through a symlink: ${target}`)
       }
       if (!fs.existsSync(target)) continue
@@ -174,7 +181,7 @@ function installManaged({
     for (const rel of obsolete) {
       const target = resolveInside(resolvedConfig, rel)
       if (!target) continue
-      if (adapter === "copilot" && containsSymlink(resolvedConfig, rel)) {
+      if (adapter !== "opencode" && containsSymlink(resolvedConfig, rel)) {
         throw new Error(`Refusing to remove through a symlink: ${target}`)
       }
       if (!fs.existsSync(target)) continue
@@ -197,7 +204,7 @@ function installManaged({
     const summary = {
       configDir: resolvedConfig,
       counts: generated.counts,
-      adapterVersion: adapter === "copilot" ? COPILOT_ADAPTER_VERSION : ADAPTER_VERSION,
+      adapterVersion: harness.version,
       sourceVersion: newManifest.source.version,
       sourceCommit: newManifest.source.commit,
       added: 0,
@@ -241,11 +248,15 @@ function installManaged({
 }
 
 export function installOpenCode(options = {}) {
-  return installManaged({ ...options, adapter: "opencode", configDir: options.configDir ?? defaultConfigDir() })
+  return installManaged({ ...options, adapter: "opencode" })
 }
 
 export function installCopilot(options = {}) {
-  return installManaged({ ...options, adapter: "copilot", configDir: options.configDir ?? defaultCopilotConfigDir() })
+  return installManaged({ ...options, adapter: "copilot" })
+}
+
+export function installCodex(options = {}) {
+  return installManaged({ ...options, adapter: "codex" })
 }
 
 function parseArgs(argv) {
@@ -259,11 +270,6 @@ function parseArgs(argv) {
     else if (arg === "--help" || arg === "-h") args.help = true
     else throw new Error(`Unknown argument: ${arg}`)
   }
-  if (!args.configDir) {
-    args.configDir = args.harness === "antigravity"
-      ? defaultAntigravityConfigDir()
-      : args.harness === "copilot" ? defaultCopilotConfigDir() : defaultConfigDir()
-  }
   return args
 }
 
@@ -271,13 +277,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
     console.log(
-      "Usage: node install.mjs [--harness opencode|antigravity|copilot] [--config-dir <dir>] [--dry-run] [--force]",
+      "Usage: node install.mjs [--harness opencode|antigravity|copilot|codex] [--config-dir <dir>] [--dry-run] [--force]",
     )
     process.exit(0)
   }
   if (args.harness === "antigravity") {
     try {
-      const result = installAntigravity(args)
+      const result = installAntigravity({ ...args, configDir: args.configDir ?? defaultAntigravityConfigDir() })
       const action = result.dryRun ? "Would install" : "Installed"
       console.log(
         `${action} pstack ${result.sourceVersion} for Antigravity in ${result.pluginDir}: ${result.counts.skills} skills, ${result.counts.agents} agents (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
@@ -289,19 +295,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     process.exit(0)
   }
-  if (args.harness !== "opencode" && args.harness !== "copilot") {
+  const harness = MANAGED_HARNESSES.get(args.harness)
+  if (!harness) {
     console.error(
       `Harness '${args.harness}' uses the official pstack plugin, not this installer. See packages/pstack/README.md.`,
     )
     process.exit(2)
   }
   try {
-    const result = args.harness === "copilot" ? installCopilot(args) : installOpenCode(args)
+    const result = installManaged({ ...args, adapter: args.harness })
     const action = result.dryRun ? "Would install" : "Installed"
     const counts = `${result.counts.skills} skills, ${result.counts.agents} agents` +
       (args.harness === "opencode" ? `, ${result.counts.commands} commands` : "")
     console.log(
-      `${action} pstack ${result.sourceVersion} for ${args.harness === "copilot" ? "Copilot CLI" : "OpenCode"} in ${result.configDir}: ${counts} (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
+      `${action} pstack ${result.sourceVersion} for ${harness.name} in ${result.configDir}: ${counts} (${result.added} added, ${result.updated} updated, ${result.removed} removed).`,
     )
     for (const warning of result.warnings) console.warn(`Warning: ${warning}`)
   } catch (error) {
