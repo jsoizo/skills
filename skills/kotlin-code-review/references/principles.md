@@ -87,7 +87,7 @@ sealed interface Order {
 }
 ```
 
-An `internal` constructor would leave `Canceled` open to every caller in the same module. Restoring from storage needs its own factory. Give it a name such as `restore`, so that a call from anywhere but a repository stands out.
+An `internal` constructor would leave `Canceled` open to every caller in the same module. Restoring from storage goes through the same validating factory as creating a new value. Do not add an `of` or `restore` that skips the check: with two ways in, a value that fails validation can enter the core. A state reached only by a transition, such as `Canceled`, has no stored `Cancellation` to rebuild from, so its factory for stored values runs the checks itself.
 
 Do not split a type per state when no operation or property differs between the states. An enum is enough.
 
@@ -99,7 +99,8 @@ Ask first: **does the specification say what happens in this case?**
 | --- | --- |
 | Part of the specification: an input can arrive and the business rejects it, or the caller must branch on it | A value: `Either.Left`, or the codebase's own result type |
 | Outside the specification: a bug, a broken contract, an outage | An exception that reaches the outermost handler |
-| An ID in an invalid format, or stored data that cannot be restored | An exception, for example from `require`, is fine. When a client sent the ID, the adapter turns the failure into a client error |
+| Stored data that the factory rejects | A value, returned by the same factory. The repository returns it as its own error |
+| An ID in an invalid format | An exception, for example from `require`, is fine. When a client sent the ID, the adapter turns the failure into a client error |
 
 In a codebase that uses `Either`, creating a value object or an entity returns `Either` when it can fail. The last row is the exception. In a codebase without `Either`, judge by the same question and use the means it already has. Do not propose adding Arrow.
 

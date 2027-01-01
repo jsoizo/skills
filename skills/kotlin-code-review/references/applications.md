@@ -47,7 +47,7 @@ A physically separate module is one way to enforce the direction, not a requirem
 
 ## 5. Failures across layers
 
-- A driver throws on I/O trouble. A gateway or repository returns a `Left` only for a failure in the specification.
+- A driver throws on I/O trouble. A gateway or repository returns a `Left` only for a failure in the specification, or for stored data that the domain factory rejects.
 - Each layer creates its own errors. A controller that constructs a use case error, or a use case that constructs a domain error, claims a decision it did not make.
 - Convert to the use case's error type once, where the call is made. If two error types map one to one and nothing else, the second type may not be needed.
 - Do not catch in the use case only to turn an outage into another error with the same outcome. Let it reach the outer handler. Retry belongs in the driver, and only for a call that is idempotent or carries an idempotency key.
